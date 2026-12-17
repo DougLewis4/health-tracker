@@ -31,7 +31,7 @@ const WHOOP_CLIENT_ID  = 'd5efd9e1-e119-4838-820b-d599b4b0e9ba';
 const WHOOP_WORKER_URL = 'https://whoop-auth.dougalewis.workers.dev/';
 const WHOOP_REDIRECT   = 'https://douglewis4.github.io/health-tracker/';
 const WHOOP_AUTH_URL   = 'https://api.prod.whoop.com/oauth/oauth2/auth';
-const WHOOP_SCOPES     = 'read:recovery read:cycles read:sleep read:profile offline';
+const WHOOP_SCOPES     = 'read:recovery read:cycles read:sleep read:workout read:body_measurement read:profile offline';
 
 // ── App Constants ─────────────────────────────────────────────
 // Classic philosophers only. The welcome screen and the workout summary each pick one per day.
