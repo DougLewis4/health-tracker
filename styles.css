@@ -722,6 +722,7 @@ a:hover { text-decoration: underline; }
   font-size: 13px; color: var(--success); line-height: 1.4;
 }
 .invite-notice .link-btn { flex-shrink: 0; padding: 4px 0; }
+.acct-hint.err { color: var(--danger); }
 .invite-notice.err { background: rgba(224, 104, 90, 0.12); border-color: rgba(224, 104, 90, 0.35); color: var(--danger); }
 .acct-you { font-size: 11px; color: var(--accent); font-weight: 600; margin-left: 4px; }
 .acct-signout { width: 100%; justify-content: center; height: 46px; font-size: 14px; }

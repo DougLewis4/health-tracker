@@ -506,6 +506,153 @@ async function loadWhoopData() {
   } catch(e) { console.error('Whoop fetch error:', e); return null; }
 }
 
+// ── WHOOP history ────────────────────────────────────────────
+// Firma copies a small daily WHOOP summary into users/{uid}/whoop/{YYYY-MM-DD} and each WHOOP
+// activity into users/{uid}/whoopWorkouts/{id}, so other apps (Utilis's Overview) and other
+// devices can read it without their own WHOOP sign-in (see FAMILY.md). "Import history" fetches
+// everything once; after that, Firma re-fetches the last few days each time it opens, because
+// WHOOP can still adjust a day's scores for a day or two.
+// (The block from here to WHOOP_HISTORY_END is self-contained, so it can be tested on its own.)
+const WHOOP_SYNC_KEY = "whoop_synced";       // when this device last synced (ms)
+const WHOOP_HISTORY_KEY = "whoop_history";   // what the last full import brought in, for the Account screen
+const whoopPause = ms => new Promise(r => setTimeout(r, ms));
+
+// One WHOOP list, every page of it. Pauses between pages to stay under WHOOP's 100 requests a
+// minute, and retries a failed page twice before giving up.
+async function whoopAll(path, start, onCount) {
+  const records = [];
+  let next = null;
+  do {
+    const q = new URLSearchParams({ limit: "25" });
+    if (start) q.set("start", start);
+    if (next) q.set("nextToken", next);
+    let page = null;
+    for (let attempt = 0; attempt < 3 && !page; attempt++) {
+      if (attempt) await whoopPause(attempt * 4000);
+      const token = await getWhoopToken();
+      if (!token) throw new Error("whoop-signed-out");
+      page = await whoopApi(path + "?" + q, token);
+      if (page && !Array.isArray(page.records)) page = null;
+    }
+    if (!page) throw new Error("whoop-fetch-failed " + path);
+    records.push(...page.records);
+    next = page.next_token || null;
+    onCount?.(records.length);
+    if (next) await whoopPause(700);
+  } while (next);
+  return records;
+}
+
+// The calendar day a WHOOP record belongs to, in the time zone it was recorded in.
+// shiftHours: a WHOOP day ("cycle") starts when you fall asleep, often before midnight, so
+// cycles are dated by a point 12 hours after they start: the day you woke up into.
+function whoopDate(iso, offset, shiftHours = 0) {
+  const m = /^([+-])(\d{2}):?(\d{2})$/.exec(offset || "");
+  const mins = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : -new Date(iso).getTimezoneOffset();
+  return new Date(Date.parse(iso) + (mins + shiftHours * 60) * 60000).toISOString().slice(0, 10);
+}
+const round1 = v => typeof v === "number" ? Math.round(v * 10) / 10 : null;
+const kcalOf = kj => typeof kj === "number" ? Math.round(kj / 4.184) : null;
+
+// Turns WHOOP's four lists into one summary per day plus one record per activity
+function whoopSummaries(cycles, recoveries, sleeps, workouts) {
+  const recByCycle = new Map(recoveries.map(r => [r.cycle_id, r.score]));
+  const sleepByCycle = new Map(sleeps.filter(x => !x.nap).map(x => [x.cycle_id, x.score]));
+  const days = new Map();
+  [...cycles].sort((a, b) => a.start.localeCompare(b.start)).forEach(c => {
+    const r = recByCycle.get(c.id), sl = sleepByCycle.get(c.id), st = sl?.stage_summary;
+    const asleepMs = st ? st.total_in_bed_time_milli - st.total_awake_time_milli - (st.total_no_data_time_milli || 0) : null;
+    const date = whoopDate(c.start, c.timezone_offset, 12);
+    days.set(date, {
+      date,
+      recovery: r?.recovery_score ?? null,
+      hrv: round1(r?.hrv_rmssd_milli),
+      restingHr: r?.resting_heart_rate ?? null,
+      sleepHours: asleepMs != null ? Math.round(asleepMs / 36e4) / 10 : null,
+      sleepPerformance: sl?.sleep_performance_percentage ?? null,
+      strain: round1(c.score?.strain),
+      calories: kcalOf(c.score?.kilojoule),
+      cycleId: c.id,
+      source: "firma"
+    });
+  });
+  const acts = workouts.map(w => ({
+    id: w.id,
+    data: {
+      date: whoopDate(w.start, w.timezone_offset),
+      sport: w.sport_name || null,
+      start: w.start,
+      minutes: w.end ? Math.round((Date.parse(w.end) - Date.parse(w.start)) / 60000) : null,
+      strain: round1(w.score?.strain),
+      avgHr: w.score?.average_heart_rate ?? null,
+      maxHr: w.score?.max_heart_rate ?? null,
+      calories: kcalOf(w.score?.kilojoule),
+      distanceKm: typeof w.score?.distance_meter === "number" ? Math.round(w.score.distance_meter / 10) / 100 : null,
+      source: "firma"
+    }
+  }));
+  return { days: [...days.values()], acts };
+}
+
+// full: fetch everything; otherwise the last 4 days. say(text) reports progress.
+async function syncWhoop(full, say = () => {}) {
+  const start = full ? null : new Date(Date.now() - 4 * 86400000).toISOString();
+  const cycles = await whoopAll("/v2/cycle", start, n => say("Fetching days… " + n));
+  const recoveries = await whoopAll("/v2/recovery", start, n => say("Fetching recoveries… " + n + " of about " + cycles.length));
+  const sleeps = await whoopAll("/v2/activity/sleep", start, n => say("Fetching sleep… " + n));
+  const workouts = await whoopAll("/v2/activity/workout", start, n => say("Fetching WHOOP activities… " + n));
+  const { days, acts } = whoopSummaries(cycles, recoveries, sleeps, workouts);
+  const writes = [
+    ...days.map(d => [doc(userCol("whoop"), d.date), d]),
+    ...acts.map(a => [doc(userCol("whoopWorkouts"), a.id), a.data])
+  ];
+  for (let i = 0; i < writes.length; i += 400) {   // a batch holds up to 500 writes
+    say("Saving… " + Math.min(i + 400, writes.length) + " of " + writes.length);
+    const batch = writeBatch(db);
+    writes.slice(i, i + 400).forEach(([ref, data]) => batch.set(ref, { ...data, savedAt: serverTimestamp() }));
+    await batch.commit();
+  }
+  localStorage.setItem(WHOOP_SYNC_KEY, String(Date.now()));
+  return { days: days.length, acts: acts.length, from: days[0]?.date || null };
+}
+// WHOOP_HISTORY_END
+
+let whoopImporting = false;
+window._importWhoopHistory = async function() {
+  if (whoopImporting) return;
+  whoopImporting = true;
+  const msg = () => document.getElementById("whoop-import-msg");
+  const say = t => { const m = msg(); if (m) { m.textContent = t; m.classList.remove("err"); } };
+  renderAccountSheet();
+  say("Starting… this can take a few minutes. Keep Firma open.");
+  try {
+    const r = await syncWhoop(true, say);
+    localStorage.setItem(WHOOP_HISTORY_KEY, JSON.stringify({ ...r, at: Date.now() }));
+    whoopImporting = false;
+    if (sheetOpen) renderAccountSheet();
+    toast("Imported " + r.days + " days of WHOOP history");
+  } catch (e) {
+    console.error(e);
+    whoopImporting = false;
+    if (sheetOpen) renderAccountSheet();
+    const m = msg();
+    if (m) {
+      m.classList.add("err");
+      m.textContent = e.message === "whoop-signed-out"
+        ? "WHOOP signed you out. Connect it again from the Home screen, then retry."
+        : "The import stopped partway. Tap Import again: it picks up safely, nothing is doubled.";
+    }
+  }
+};
+
+// Each time Firma opens: bring the last few days up to date, at most every 3 hours, quietly.
+function topUpWhoop() {
+  // Only where the person chose Import history, so nobody's WHOOP data is saved without asking
+  if (!localStorage.getItem("whoop_access_token") || !localStorage.getItem(WHOOP_HISTORY_KEY) || !navigator.onLine) return;
+  if (Date.now() - Number(localStorage.getItem(WHOOP_SYNC_KEY) || 0) < 3 * 3600000) return;
+  syncWhoop(false).catch(e => console.error("WHOOP top-up:", e));
+}
+
 // ── Navigation ───────────────────────────────────────────────
 function showView(name) {
   if (sheetOpen) window._closeSheet();
@@ -1989,7 +2136,7 @@ async function wipeOfflineDataAndReload() {
 
 // Per-device leftovers from the previous person on this phone
 function clearPersonalDeviceData() {
-  [DRAFT_KEY, TIMER_KEY, ACCESS_KEY, "progress_ex", "whoop_access_token", "whoop_refresh_token", "whoop_token_expires", "whoop_state"]
+  [DRAFT_KEY, TIMER_KEY, ACCESS_KEY, "progress_ex", "whoop_access_token", "whoop_refresh_token", "whoop_token_expires", "whoop_state", WHOOP_SYNC_KEY, WHOOP_HISTORY_KEY]
     .forEach(k => localStorage.removeItem(k));
   logState = { date: todayStr(), exercises: {}, cardio: "", notes: "" };
   allWorkouts = []; allBodyweights = []; whoopData = null; isAdmin = false; appStarted = false;
@@ -2095,6 +2242,18 @@ window._openAccount = async function() {
   }
 };
 
+function whoopHistoryHTML() {
+  const h = JSON.parse(localStorage.getItem(WHOOP_HISTORY_KEY) || "null");
+  const fmt = d => new Date(d + "T12:00").toLocaleDateString("en-US", { month: "short", year: "numeric" });
+  const status = whoopImporting ? ""
+    : h ? "Imported " + h.days.toLocaleString() + " days" + (h.from ? " since " + fmt(h.from) : "") + ". New days are added each time Firma opens."
+    : "Copies your full WHOOP history (recovery, sleep, strain and activities) into your account, so Utilis can chart it.";
+  return '<div class="acct-row"><span>History</span>' +
+      '<button class="link-btn" onclick="window._importWhoopHistory()"' + (whoopImporting ? " disabled" : "") + '>' +
+      (whoopImporting ? "Importing…" : h ? "Import again" : "Import history") + '</button></div>' +
+    '<div class="acct-hint" id="whoop-import-msg" role="status">' + esc(status) + '</div>';
+}
+
 function renderAccountSheet() {
   const el = document.getElementById("sheet-content");
   const whoopOn = !!localStorage.getItem("whoop_access_token");
@@ -2129,7 +2288,8 @@ function renderAccountSheet() {
 
       (whoopOn
         ? '<section class="acct-section"><div class="section-title">Whoop</div>' +
-            '<div class="acct-row"><span>Connected on this device</span><button class="link-btn muted" onclick="window._disconnectWhoop();window._openAccount()">Disconnect</button></div></section>'
+            '<div class="acct-row"><span>Connected on this device</span><button class="link-btn muted" onclick="window._disconnectWhoop();window._openAccount()">Disconnect</button></div>' +
+            whoopHistoryHTML() + '</section>'
         : '') +
 
       '<section class="acct-section">' +
@@ -2138,7 +2298,7 @@ function renderAccountSheet() {
 
       '<section class="acct-section">' +
         '<div class="section-title">Delete account</div>' +
-        '<div class="acct-hint">Permanently deletes your workouts, weigh-ins and login. This can\'t be undone.</div>' +
+        '<div class="acct-hint">Permanently deletes your workouts, weigh-ins, saved WHOOP history and login. This can\'t be undone.</div>' +
         '<form class="acct-delete" onsubmit="event.preventDefault();window._deleteAccount()">' +
           '<input class="input-field" id="delete-password" type="password" autocomplete="current-password" placeholder="Your password" aria-label="Password to confirm" required>' +
           '<button class="btn-danger" id="delete-btn" type="submit">Delete my account</button>' +
@@ -2210,7 +2370,7 @@ window._deleteAccount = async function() {
   try {
     const password = document.getElementById("delete-password").value;
     await reauthenticateWithCredential(currentUser, EmailAuthProvider.credential(currentUser.email, password));
-    for (const col of ["workouts", "bodyweight"]) {
+    for (const col of ["workouts", "bodyweight", "whoop", "whoopWorkouts"]) {
       const snap = await getDocs(userCol(col));
       for (let i = 0; i < snap.docs.length; i += 400) {
         const batch = writeBatch(db);
@@ -2272,6 +2432,7 @@ async function startApp() {
   }
 
   whoopData = await loadWhoopData();
+  topUpWhoop();
 
   loadingDiv.remove();
   showView("dashboard");
