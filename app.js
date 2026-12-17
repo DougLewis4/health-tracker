@@ -1329,7 +1329,7 @@ function showWelcome() {
     '<img class="welcome-img" src="' + statue.src + '" alt="" style="--shift:' + statue.shift + '%">' +
     '<div class="welcome-scrim"></div>' +
     '<div class="welcome-inner">' +
-      '<div class="welcome-mark">Vitruvius</div>' +
+      '<div class="welcome-mark">Firma</div>' +
       '<blockquote class="welcome-quote">' +
         '<p>“' + esc(quote.text) + '”</p>' +
         '<footer>' + esc(quote.author) + '</footer>' +
@@ -1840,7 +1840,7 @@ function showAuth(mode, message) {
         '<input class="input-field" id="auth-email" type="email" autocomplete="email" required>' +
         '<label class="auth-label" for="auth-password">Password</label>' +
         '<input class="input-field" id="auth-password" type="password" required minlength="6" autocomplete="' + (signup ? "new-password" : "current-password") + '">' +
-        (signup ? '<div class="auth-hint">At least 6 characters. Vitruvius is invite-only — use the email you were invited with.</div>' : '') +
+        (signup ? '<div class="auth-hint">At least 6 characters. Firma is invite-only — use the email you were invited with.</div>' : '') +
         '<div class="auth-msg" id="auth-msg" role="alert">' + (message ? esc(message) : "") + '</div>' +
         '<button class="btn-primary auth-submit" id="auth-submit" type="submit">' + (signup ? "Create account" : "Sign in") + '</button>' +
       '</form>' +
@@ -1867,7 +1867,7 @@ function showAuth(mode, message) {
   } else if (mode === "notinvited") {
     body =
       '<div class="auth-title">Not invited yet</div>' +
-      '<div class="auth-text"><b>' + esc(email) + '</b> isn\'t on the invite list. Ask the person who told you about Vitruvius to invite this email, then tap Try again.</div>' +
+      '<div class="auth-text"><b>' + esc(email) + '</b> isn\'t on the invite list. Ask the person who told you about Firma to invite this email, then tap Try again.</div>' +
       '<div class="auth-msg" id="auth-msg" role="alert">' + (message ? esc(message) : "") + '</div>' +
       '<button class="btn-primary auth-submit" onclick="window._authVerified()">Try again</button>' +
       '<button class="link-btn muted auth-forgot" onclick="window._signOut()">Sign out</button>';
@@ -1882,8 +1882,8 @@ function showAuth(mode, message) {
 
   el.innerHTML =
     '<div class="auth-inner">' +
-      '<img class="auth-logo" src="icons/icon-192.png?v=3" alt="" width="96" height="96">' +
-      '<div class="auth-mark">Vitruvius</div>' +
+      '<img class="auth-logo" src="icons/icon-192.png?v=4" alt="" width="96" height="96">' +
+      '<div class="auth-mark">Firma</div>' +
       body +
       '<a class="auth-privacy" href="privacy.html" target="_blank" rel="noopener">Privacy policy</a>' +
     '</div>';

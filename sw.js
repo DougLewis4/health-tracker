@@ -10,7 +10,7 @@ self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
-    // Every app on douglewis4.github.io shares one set of caches (Cadence lives next door),
+    // Every app on douglewis4.github.io shares one set of caches (Utilis lives next door),
     // so only clear Vitruvius's own old ones
     for (const key of await caches.keys()) if (key.startsWith("vitruvius-app-") && key !== CACHE) await caches.delete(key);
     await self.clients.claim();
