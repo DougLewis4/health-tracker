@@ -40,13 +40,6 @@ a:hover { text-decoration: underline; }
   text-transform: uppercase;
   color: var(--text-primary);
 }
-.header-date {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
 .app-main {
   margin-top: var(--header-h);
   min-height: calc(100vh - var(--header-h) - var(--nav-h));
@@ -843,9 +836,18 @@ body.no-scroll { overflow: hidden; }
 .summary.leaving { opacity: 0; transition: opacity 0.45s cubic-bezier(0.4, 0, 0.2, 1); }
 @keyframes sumIn { from { opacity: 0; } to { opacity: 1; } }
 .sum-img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; object-position: center top; }
+/* Tablets: the statue photo is tall and narrow, so stretched across the whole width it showed only
+   the top of the head. Keep it in a centred column, as on the phone, with its sides fading into the page. */
+@media (min-width: 700px) and (max-width: 899px) {
+  /* Width set from the screen height (the photo is ~0.475 as wide as tall), so the whole statue
+     fits top to bottom like it does on the phone */
+  .sum-img { left: 50%; width: 52vh; margin-left: -26vh;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%);
+            mask-image: linear-gradient(90deg, transparent 0%, #000 16%, #000 84%, transparent 100%); }
+}
 .sum-scrim {
   position: absolute; inset: 0;
-  background: linear-gradient(180deg, rgba(11,12,14,0.80) 0%, rgba(11,12,14,0.50) 24%, rgba(11,12,14,0.40) 34%, rgba(11,12,14,0.92) 46%, #0B0C0E 52%);
+  background: linear-gradient(180deg, rgba(11,12,14,0.80) 0%, rgba(11,12,14,0.50) 22%, rgba(11,12,14,0.40) 31%, rgba(11,12,14,0.92) 43%, #0B0C0E 49%);
 }
 .sum-quote {
   position: absolute; left: 28px; right: 28px; top: calc(env(safe-area-inset-top, 0px) + 56px);
@@ -857,60 +859,52 @@ body.no-scroll { overflow: hidden; }
 }
 .sum-quote footer { margin-top: 12px; font-size: 11px; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); }
 .sum-body {
-  position: absolute; left: 0; right: 0; bottom: 0; top: 48%;
+  position: absolute; left: 0; right: 0; bottom: 0; top: 45%;
   padding: 0 20px calc(env(safe-area-inset-bottom, 0px) + 24px);
-  display: flex; flex-direction: column; gap: 14px; max-width: 600px; margin: 0 auto;
+  display: flex; flex-direction: column; gap: 12px; max-width: 600px; margin: 0 auto;
+  overflow-y: auto; scrollbar-width: none;
 }
-.sum-head { display: flex; justify-content: space-between; align-items: flex-end; }
-.sum-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent); }
-.sum-name { font-family: var(--ff-display); font-size: 30px; font-weight: 700; line-height: 1.1; }
-.sum-date { font-size: 12px; color: var(--text-muted); padding-bottom: 5px; }
-.sum-stats {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px;
-  background: var(--border); border-radius: 14px; overflow: hidden;
-}
-.sstat { background: var(--bg-card); padding: 10px; min-width: 0; }
-.sstat-label { font-size: 9px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
-.sstat-value { font-family: var(--ff-display); font-size: 26px; font-weight: 600; line-height: 1.1; }
-.sstat-sub { font-size: 10px; color: var(--text-muted); }
-.sum-delta { font-size: 10px; font-weight: 600; }
-.sum-delta.up { color: var(--success); }
-.sum-delta.down { color: var(--text-muted); }
-.sum-exs-head {
-  display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 4px;
-  font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--text-muted);
-}
-.sum-callout { font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent); }
-.sum-ex {
-  display: grid; grid-template-columns: minmax(0, 1fr) 64px 70px; gap: 8px; align-items: center;
-  min-height: 34px; border-top: 1px solid var(--border);
-}
+.sum-check { color: var(--accent); }
+.sum-head .view-title { line-height: 1.1; }
+/* Plain numbers in four equal columns, like the Progress tab */
+.today-stats.sum-tstats { grid-template-columns: repeat(4, minmax(0, 1fr)); justify-content: stretch; margin: 0; padding: 0 8px; }
+.sum-tstats .tstat { padding: 4px 6px; }
+.sum-tstats .tstat-value { font-size: 30px; }
+.sum-tstats .tstat-unit { white-space: nowrap; }
+/* Exercises: name · PR · sets · change, in shared columns so PRs and changes line up */
+.sum-exs { display: grid; grid-template-columns: minmax(8.5em, max-content) auto minmax(0, 1fr) auto; column-gap: 10px; font-size: 13px; }
+.sum-exs-head, .sum-ex { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: baseline; }
+.sum-exs-head { padding-bottom: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.15em; text-transform: uppercase; color: var(--text-muted); }
+.sum-exs-head span:last-child { text-align: right; }
+.sum-ex { padding: 7px 0; border-top: 1px solid var(--border); }
 .sum-ex.extra { display: none; }
 .sum-exs.show-all .sum-ex.extra { display: grid; }
-.sum-ex-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sum-ex-name { font-size: 14px; font-weight: 600; }
-.sum-ex-sets { font-size: 12px; color: var(--text-muted); }
-.sum-ex-bars { display: flex; flex-direction: column; gap: 2px; }
-.sum-bar { height: 4px; border-radius: 2px; }
-.sum-bar.today { background: var(--accent); }
-.sum-bar.last { background: #3A3E45; }
-.sum-ex-delta { text-align: right; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.sum-ex .detail-sets { text-align: left; }
+.sum-ex-delta { text-align: right; font-size: 12px; font-weight: 600; color: var(--text-muted); white-space: nowrap; }
 .sum-ex-delta.up { color: var(--success); }
-.sum-see-all { padding: 6px 0 0; }
-.sum-week { display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: var(--text-muted); }
-.sum-week-label { font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
-.sum-week b { font-family: var(--ff-display); font-size: 17px; font-weight: 600; color: var(--text-primary); }
-.sum-week b.accent { color: var(--accent); }
-.sum-note { display: flex; flex-direction: column; gap: 8px; }
-.sum-note.hidden { display: none; }
-.sum-actions { margin-top: auto; display: flex; gap: 10px; }
-.sum-note-btn {
-  height: 52px; padding: 0 18px; border-radius: 26px; border: 1px solid #3A3E45;
-  color: var(--text-primary); font-size: 14px; font-weight: 500;
-}
+.sum-see-all { grid-column: 1 / -1; justify-self: start; padding: 6px 0 0; }
+.sum-actions { margin-top: auto; display: flex; }
 .sum-done {
   flex: 1; height: 52px; border-radius: 26px; background: var(--accent); color: var(--on-accent);
   font-size: 15px; font-weight: 600; letter-spacing: 0.04em;
+}
+/* Desktop: a banner like Home's, the quote on the left and the statue on the right fading into the
+   page, then the results below in a 960px column */
+@media (min-width: 900px) {
+  .summary { --sum-w: 960px; --banner-h: 330px; }
+  .sum-img { left: auto; right: calc(50% - var(--sum-w) / 2 - 40px); width: 400px; height: var(--banner-h);
+    object-position: center 18%; transform: none !important;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 38%), linear-gradient(180deg, #000 62%, transparent 100%);
+    -webkit-mask-composite: source-in;
+    mask-image: linear-gradient(90deg, transparent 0%, #000 38%), linear-gradient(180deg, #000 62%, transparent 100%); mask-composite: intersect; }
+  .sum-scrim { display: none; }
+  .sum-quote { left: calc(50% - var(--sum-w) / 2); right: calc(50% - var(--sum-w) / 2 + 400px); top: 0; height: var(--banner-h);
+    display: flex; flex-direction: column; justify-content: center; text-align: left; }
+  .sum-quote p { font-size: 32px; max-width: 18em; }
+  .sum-body { top: var(--banner-h); max-width: var(--sum-w); padding: 0 0 32px; gap: 20px; }
+  .sum-actions { justify-content: flex-end; }
+  .sum-done { flex: 0 0 320px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .summary { animation: none; }
@@ -1147,7 +1141,6 @@ body.no-scroll { overflow: hidden; }
   .atrium-on { --hero-h: calc(360px + var(--header-h)); --lip: 28px; --hero-extra: 160px; }
   .atrium-on .app-main { margin-top: 0; background: none; }
   .atrium-on #view-dashboard { padding-top: 0; padding-bottom: 0; }
-  .atrium-on .header-date { display: none; }
   .atrium-hero { position: fixed; top: 0; left: 0; right: 0; z-index: 0; margin: 0; border-radius: 0;
     height: calc(var(--hero-h) + var(--hero-extra)); }
   .atrium-hero img { width: 100%; -webkit-mask-image: none; mask-image: none;

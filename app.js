@@ -814,21 +814,26 @@ function recoveryTileHTML() {
 }
 
 // Every set of a workout, grouped by exercise, for the expandable Recent rows
+// An exercise's sets, with sets in a row at the same weight written once: "240 × 8, 8, 6".
+// Each weight's sets stay together on one line; a long line breaks only between weights.
+function groupedSetsHTML(ex) {
+  const byReps = !exTop(ex);
+  const groups = [];
+  (ex.sets || []).forEach(set => {
+    const wt = parseFloat(set.weight) || 0, reps = parseInt(set.reps) || 0;
+    const last = groups[groups.length - 1];
+    if (last && (byReps || last.wt === wt)) last.reps.push(reps);
+    else groups.push({ wt, reps: [reps] });
+  });
+  return groups.map(g => '<span class="detail-group">' + (byReps
+    ? '<b>' + g.reps.join(", ") + '</b> reps'
+    : '<b>' + g.wt + '</b> × ' + g.reps.join(", ")) + '</span>').join('<span class="detail-sep">·</span>');
+}
+
 function workoutDetailHTML(w, prs) {
-  // One line per exercise. Sets in a row at the same weight are written once: "240 × 8, 8, 6".
+  // One line per exercise: name, PR, then the sets
   const exHTML = (w.exercises || []).map(ex => {
-    const byReps = !exTop(ex);
-    const groups = [];
-    (ex.sets || []).forEach(set => {
-      const wt = parseFloat(set.weight) || 0, reps = parseInt(set.reps) || 0;
-      const last = groups[groups.length - 1];
-      if (last && (byReps || last.wt === wt)) last.reps.push(reps);
-      else groups.push({ wt, reps: [reps] });
-    });
-    // Each weight's sets stay together on one line; a long line breaks only between weights
-    const setsText = groups.map(g => '<span class="detail-group">' + (byReps
-      ? '<b>' + g.reps.join(", ") + '</b> reps'
-      : '<b>' + g.wt + '</b> × ' + g.reps.join(", ")) + '</span>').join('<span class="detail-sep">·</span>');
+    const setsText = groupedSetsHTML(ex);
     return '<div class="detail-ex">' +
       '<span class="detail-ex-name">' + esc(ex.name) + '</span>' +
       '<span class="detail-pr">' + (prs.includes(ex.name) ? 'PR' : '') + '</span>' +
@@ -1643,19 +1648,6 @@ let summaryWorkout = null;
 function exVolume(ex) {
   return (ex.sets || []).reduce((t, s) => t + (parseFloat(s.weight) || 0) * (parseInt(s.reps) || 0), 0);
 }
-function exReps(ex) {
-  return (ex.sets || []).reduce((t, s) => t + (parseInt(s.reps) || 0), 0);
-}
-
-// Consecutive Sunday–Saturday weeks with at least one workout, counting back from this week
-function weekStreak() {
-  const weekOf = ds => { const d = dateFromStr(ds); d.setDate(d.getDate() - d.getDay()); return isoDate(d); };
-  const weeks = new Set(allWorkouts.map(w => weekOf(w.date)));
-  const cur = dateFromStr(weekOf(todayStr()));
-  let n = 0;
-  while (weeks.has(isoDate(cur))) { n++; cur.setDate(cur.getDate() - 7); }
-  return n;
-}
 
 function showSummary(w, elapsedMs) {
   summaryWorkout = w;
@@ -1666,46 +1658,26 @@ function showSummary(w, elapsedMs) {
   const rows = w.exercises.map(ex => {
     const prev = lastSessionOf(ex.name, w.date, w.id);
     const vol = exVolume(ex), prevVol = prev ? exVolume(prev.ex) : null;
-    return { ex, vol, prevVol, reps: exReps(ex), prevReps: prev ? exReps(prev.ex) : null };
+    return { ex, vol, prevVol };
   });
-  const compared = rows.filter(r => r.prevVol !== null);
-  const vol = rows.reduce((t, r) => t + r.vol, 0);
   const sets = w.exercises.reduce((t, e) => t + e.sets.length, 0);
-  const reps = rows.reduce((t, r) => t + r.reps, 0);
-  const cmpVol = compared.reduce((t, r) => t + r.vol, 0), cmpPrevVol = compared.reduce((t, r) => t + r.prevVol, 0);
-  const cmpReps = compared.reduce((t, r) => t + r.reps, 0), cmpPrevReps = compared.reduce((t, r) => t + r.prevReps, 0);
-  const volPct = cmpPrevVol ? Math.round((cmpVol - cmpPrevVol) / cmpPrevVol * 100) : null;
-  const repDelta = compared.length ? cmpReps - cmpPrevReps : null;
-  const beat = compared.filter(r => r.vol > r.prevVol).length;
   const prs = workoutPRs(w);
 
   const time = elapsedMs !== null ? formatElapsed(elapsedMs) : w.durationMin ? w.durationMin + "" : "—";
-  const delta = (n, suffix) => n === null ? "" :
-    '<div class="sum-delta ' + (n >= 0 ? "up" : "down") + '">' + (n >= 0 ? "▲ " : "▼ ") + Math.abs(n) + suffix + '</div>';
+  const stat = (label, value, unit, accent) => '<div class="tstat"><div class="tstat-label">' + label + '</div>' +
+    '<div class="tstat-value' + (accent ? " accent" : "") + '">' + value + '</div><div class="tstat-unit">' + unit + '</div></div>';
 
-  const maxVol = Math.max(1, ...rows.map(r => Math.max(r.vol, r.prevVol || 0)));
+  // One line per exercise, like an opened workout on Home, plus the change against last time
   const exRows = rows.map((r, i) =>
     '<div class="sum-ex' + (i >= 3 ? " extra" : "") + '">' +
-      '<div class="sum-ex-text"><span class="sum-ex-name">' + esc(r.ex.name) + '</span> <span class="sum-ex-sets">' + esc(setsSummary(r.ex.sets)) + '</span></div>' +
-      '<div class="sum-ex-bars">' +
-        '<div class="sum-bar today" style="width:' + (r.vol / maxVol * 100).toFixed(1) + '%"></div>' +
-        (r.prevVol !== null ? '<div class="sum-bar last" style="width:' + (r.prevVol / maxVol * 100).toFixed(1) + '%"></div>' : '') +
-      '</div>' +
-      '<div class="sum-ex-delta ' + (r.prevVol === null ? "" : r.vol >= r.prevVol ? "up" : "down") + '">' +
-        (r.prevVol === null ? "new" : (r.vol >= r.prevVol ? "+" : "−") + Math.abs(Math.round(r.vol - r.prevVol)).toLocaleString("en-US") + " lbs") +
+      '<span class="sum-ex-name">' + esc(r.ex.name) + '</span>' +
+      '<span class="detail-pr">' + (prs.includes(r.ex.name) ? "PR" : "") + '</span>' +
+      '<span class="detail-sets">' + groupedSetsHTML(r.ex) + '</span>' +
+      '<div class="sum-ex-delta ' + (r.prevVol === null || Math.round(r.vol) === Math.round(r.prevVol) ? "" : r.vol > r.prevVol ? "up" : "down") + '">' +
+        (r.prevVol === null ? "new" : Math.round(r.vol) === Math.round(r.prevVol) ? "same" :
+          (r.vol > r.prevVol ? "+" : "−") + Math.abs(Math.round(r.vol - r.prevVol)).toLocaleString("en-US") + " lbs") +
       '</div>' +
     '</div>').join("");
-
-  const callout = prs.length
-    ? "New PR · " + prs.map(esc).join(", ")
-    : compared.length ? "Beat it on " + beat + " of " + compared.length : "";
-
-  const week = durationWeek();
-  const weekMin = week.reduce((t, d) => t + d.min, 0);
-  const weekSessions = (() => {
-    const sun = dateFromStr(todayStr()); sun.setDate(sun.getDate() - sun.getDay());
-    return allWorkouts.filter(x => x.date >= isoDate(sun) && x.date <= todayStr()).length;
-  })();
 
   el.innerHTML =
     '<img class="sum-img" src="' + statue.src + '" alt="" style="transform:translateY(' + statue.shift + '%)">' +
@@ -1715,31 +1687,25 @@ function showSummary(w, elapsedMs) {
       '<footer>' + esc(quote.author) + '</footer>' +
     '</blockquote>' +
     '<div class="sum-body">' +
+      // Same header as the other tabs: small grey label, then the title
       '<header class="sum-head">' +
-        '<div><div class="sum-eyebrow">✓ Workout complete</div><div class="sum-name">' + esc(workoutName(w)) + '</div></div>' +
-        '<div class="sum-date">' + dateFromStr(w.date).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }) + '</div>' +
+        '<div><div class="view-eyebrow"><span class="sum-check">✓</span> Workout complete</div><div class="view-title">' + esc(workoutName(w)) + '</div></div>' +
       '</header>' +
-      '<section class="sum-stats">' +
-        '<div class="sstat"><div class="sstat-label">Time</div><div class="sstat-value">' + time + '</div><div class="sstat-sub">' + (elapsedMs !== null || w.durationMin ? "min" : "not timed") + '</div></div>' +
-        '<div class="sstat"><div class="sstat-label">Volume</div><div class="sstat-value">' + Math.round(vol).toLocaleString("en-US") + '</div>' + (volPct !== null ? delta(volPct, "%") : '<div class="sstat-sub">lbs</div>') + '</div>' +
-        '<div class="sstat"><div class="sstat-label">Sets</div><div class="sstat-value">' + sets + '</div><div class="sstat-sub">' + w.exercises.length + (w.exercises.length === 1 ? " exercise" : " exercises") + '</div></div>' +
-        '<div class="sstat"><div class="sstat-label">Reps</div><div class="sstat-value">' + reps + '</div>' + (repDelta !== null ? delta(repDelta, "") : '<div class="sstat-sub">total</div>') + '</div>' +
+      // Plain numbers, as on Weight, Progress and Log
+      '<section class="today-stats sum-tstats">' +
+        stat("Time", time, elapsedMs !== null || w.durationMin ? "min" : "not timed") +
+        stat("Exercises", w.exercises.length, "completed") +
+        stat("Sets", sets, "completed") +
+        stat("PRs", prs.length, prs.length === 1 ? "new record" : "new records", true) +
       '</section>' +
       (rows.length
         ? '<section class="sum-exs">' +
-            '<div class="sum-exs-head"><span>vs last time</span><span class="sum-callout">' + callout + '</span></div>' +
+            '<div class="sum-exs-head"><span>Exercises</span><span></span><span></span><span>vs last time</span></div>' +
             exRows +
             (rows.length > 3 ? '<button class="link-btn sum-see-all" onclick="this.parentElement.classList.add(\'show-all\');this.remove()">See all ' + rows.length + '</button>' : '') +
           '</section>'
         : '') +
-      '<div class="sum-week"><span class="sum-week-label">This week</span>' +
-        '<span><b>' + weekMin + '</b> min · <b>' + weekSessions + '</b> ' + (weekSessions === 1 ? "session" : "sessions") + ' · streak <b class="accent">' + weekStreak() + '</b> wk</span></div>' +
-      '<div class="sum-note hidden" id="sum-note">' +
-        '<textarea class="input-field notes-input" id="sum-note-text" placeholder="How did it feel?">' + esc(w.notes || "") + '</textarea>' +
-        '<button class="btn-secondary" onclick="window._saveSummaryNote(this)">Save note</button>' +
-      '</div>' +
       '<div class="sum-actions">' +
-        '<button class="sum-note-btn" onclick="document.getElementById(\'sum-note\').classList.toggle(\'hidden\')">' + (w.notes ? "Edit note" : "Add note") + '</button>' +
         '<button class="sum-done" onclick="window._closeSummary()">Done</button>' +
       '</div>' +
     '</div>';
@@ -1747,19 +1713,6 @@ function showSummary(w, elapsedMs) {
   el.classList.remove("hidden", "leaving");
   document.body.classList.add("no-scroll");
 }
-
-window._saveSummaryNote = async function(btn) {
-  const text = document.getElementById("sum-note-text").value;
-  btn.disabled = true;
-  updateDoc(doc(db, "users", currentUser.uid, "workouts", summaryWorkout.id), { notes: text })
-    .catch(e => { console.error(e); toast("Couldn't save note to the server"); });
-  summaryWorkout.notes = text;
-  const w = allWorkouts.find(x => x.id === summaryWorkout.id);
-  if (w) w.notes = text;
-  toast(navigator.onLine ? "Note saved" : "Note saved — will sync when you're online");
-  document.getElementById("sum-note").classList.add("hidden");
-  btn.disabled = false;
-};
 
 window._closeSummary = function() {
   const el = document.getElementById("summary-screen");
@@ -2691,9 +2644,6 @@ function init() {
   updateOnlineBanner();
   window.addEventListener("online", updateOnlineBanner);
   window.addEventListener("offline", updateOnlineBanner);
-
-  document.getElementById("header-date").textContent =
-    new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 
   document.querySelectorAll(".nav-btn").forEach(btn =>
     btn.addEventListener("click", () => showView(btn.dataset.view))
