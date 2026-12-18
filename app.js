@@ -8,7 +8,7 @@ import { getAuth, onAuthStateChanged, createUserWithEmailAndPassword, signInWith
   EmailAuthProvider, deleteUser }
   from "https://www.gstatic.com/firebasejs/12.12.1/firebase-auth.js";
 // The quote of the day is shared with Utilis (edit the list in shared/quotes.js)
-import { dayNumber, morningQuote, closingQuote } from "../shared/quotes.js";
+import { dayNumber, morningQuote, closingQuote, statueNumber } from "../shared/quotes.js?v=2";   // ?v= makes offline copies fetch the new version
 
 // ── Firebase ─────────────────────────────────────────────────
 const firebaseConfig = {
@@ -40,15 +40,16 @@ const WHOOP_SCOPES     = 'read:recovery read:cycles read:sleep read:workout read
 // The welcome screen and the workout summary each pick one per day.
 
 // Background images rotate daily. shift nudges an image up (negative %) so its subject clears the dial.
+// fx/fy frame the statue in the Home banner (which part of the picture stays in view).
 const STATUES = [
-  { src: "images/statue-columns.webp", shift: -14 },
-  { src: "images/statue-rope.webp",    shift: 0 },
-  { src: "images/statue-stone.webp",   shift: 0 },
-  { src: "images/statue-boulder.webp", shift: 0 },
-  { src: "images/statue-runner.webp",  shift: 0 }
+  { src: "images/statue-columns.webp", shift: -14, fx: "50%", fy: "52%" },
+  { src: "images/statue-rope.webp",    shift: 0,   fx: "62%", fy: "8%" },
+  { src: "images/statue-stone.webp",   shift: 0,   fx: "50%", fy: "20%" },
+  { src: "images/statue-boulder.webp", shift: 0,   fx: "45%", fy: "30%" },
+  { src: "images/statue-runner.webp",  shift: 0,   fx: "62%", fy: "34%" }
 ];
 
-function statueOfDay()  { return STATUES[dayNumber() % STATUES.length]; }
+function statueOfDay()  { return STATUES[statueNumber(STATUES.length)]; }   // same statue as Utilis (shared/quotes.js)
 
 // ── Escape user-provided strings before inserting into HTML ───
 function esc(str) {
@@ -638,6 +639,10 @@ function topUpWhoop() {
 // ── Navigation ───────────────────────────────────────────────
 function showView(name) {
   if (sheetOpen) window._closeSheet();
+  // The statue banner belongs to Home only
+  document.body.classList.toggle("atrium-on", name === "dashboard");
+  document.documentElement.classList.toggle("atrium-snap", name === "dashboard");
+  window.scrollTo(0, 0);
   document.querySelectorAll(".view").forEach(v => v.classList.add("hidden"));
   document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
   document.getElementById("view-" + name).classList.remove("hidden");
@@ -784,8 +789,64 @@ window._openLiftProgress = function(i) {
   window.scrollTo(0, 0);
 };
 
+// ── Home banner (Atrium) ─────────────────────────────────────
+// The day's statue and quote stay still at the top; the numbers sit on a glass card you pull up
+// over them. The banner is made once and never redrawn, so it doesn't flicker when Home updates.
+let heroEl = null;
+const phoneQuery = matchMedia("(max-width: 767px)");
+function homeHero() {
+  if (heroEl) return heroEl;
+  const statue = statueOfDay(), q = morningQuote();
+  heroEl = document.createElement("div");
+  heroEl.className = "atrium-hero";
+  heroEl.style.setProperty("--fx", statue.fx);
+  heroEl.style.setProperty("--fy", statue.fy);
+  heroEl.innerHTML = '<img src="' + statue.src + '" alt="">' +
+    '<div class="hero-text">' +
+      '<div class="hero-eyebrow">' + new Date().toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }).replace(",", " ·") + '</div>' +
+      '<div class="hero-quote' + (q.text.length > 90 ? " long" : "") + '">“' + esc(q.text) + '”</div>' +
+      '<div class="hero-author">' + esc(q.author) + '</div>' +
+    '</div>';
+  heroEl.addEventListener("animationend", e => { if (e.target.classList.contains("hero-author")) heroEl.classList.add("settled"); });
+  return heroEl;
+}
+
+// How far the card has been pulled up: fades the quote and turns the header solid at the top
+function onScroll() {
+  const on = document.body.classList.contains("atrium-on") && heroEl && phoneQuery.matches;
+  if (!on) { document.body.classList.remove("scrolled"); heroEl?.style.removeProperty("--cover"); return; }
+  const header = document.querySelector(".app-header").offsetHeight;
+  const card = document.querySelector("#view-dashboard .atrium-card");
+  const travel = Math.max(1, (card ? card.getBoundingClientRect().top + scrollY : 300) - header);
+  heroEl.style.setProperty("--cover", Math.min(1, Math.max(0, scrollY / travel)).toFixed(3));
+  document.body.classList.toggle("scrolled", scrollY >= travel - 2);
+  return travel;
+}
+// Heading back up and coming to rest with the card partway down the statue glides it the rest of
+// the way. Scrolling down never snaps, and nothing moves while a finger is on the screen.
+let lastY = 0, headingUp = false, touching = false, settleTimer = null;
+function onScrollSettle() {
+  const y = scrollY;
+  if (y < lastY - 1) headingUp = true; else if (y > lastY + 1) headingUp = false;
+  lastY = y;
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(settle, 140);
+}
+function settle() {
+  if (touching || !headingUp || !document.body.classList.contains("atrium-on") || !phoneQuery.matches) return;
+  const travel = onScroll();
+  if (travel && scrollY > 0 && scrollY < travel - 2) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+window.addEventListener("scroll", () => { onScroll(); onScrollSettle(); }, { passive: true });
+window.addEventListener("touchstart", () => { touching = true; clearTimeout(settleTimer); }, { passive: true });
+window.addEventListener("touchend", () => { touching = false; clearTimeout(settleTimer); settleTimer = setTimeout(settle, 140); }, { passive: true });
+window.addEventListener("touchcancel", () => { touching = false; }, { passive: true });
+phoneQuery.addEventListener("change", onScroll);
+
 function renderDashboard() {
   const el = document.getElementById("view-dashboard");
+  document.body.classList.add("atrium-on");
+  document.documentElement.classList.add("atrium-snap");
   const today = todayStr();
 
   // Last workout
@@ -860,12 +921,16 @@ function renderDashboard() {
 
   const inProgress = !!timerStartedAt();
 
-  el.innerHTML =
+  const hero = homeHero();
+  if (hero.parentNode !== el) { el.innerHTML = ""; el.append(hero); }
+  [...el.children].forEach(c => { if (c !== hero) c.remove(); });
+  hero.insertAdjacentHTML("afterend",
+    '<div class="atrium-card">' +
     '<section class="today-stats">' +
       recoveryTileHTML() +
       '<div class="tstat"><div class="tstat-label">Last workout</div>' +
         '<div class="tstat-value">' + lastValue + '</div><div class="tstat-unit">' + lastUnit + '</div></div>' +
-      '<div class="tstat"><div class="tstat-label">Weekly duration</div>' +
+      '<div class="tstat"><div class="tstat-label">This week</div>' +
         '<div class="tstat-value accent">' + weekMin + '</div><div class="tstat-unit">minutes</div></div>' +
     '</section>' +
 
@@ -885,10 +950,12 @@ function renderDashboard() {
           '<div class="lift-tiles">' + topLifts + '</div>' +
         '</section>'
       : '') +
+    '</div>' +
 
     '<button class="start-btn" onclick="' + (inProgress ? "window._nav('log')" : "window._openSheet()") + '">' +
       (inProgress ? "Resume workout" : "Start workout") +
-    '</button>';
+    '</button>');
+  onScroll();
 }
 
 // ── Custom exercises ─────────────────────────────────────────

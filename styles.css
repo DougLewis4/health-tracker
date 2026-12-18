@@ -185,13 +185,16 @@ a:hover { text-decoration: underline; }
 .today-stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  background: var(--border);
-  border-radius: 14px;
-  overflow: hidden;
   margin-bottom: 22px;
 }
-.tstat { background: var(--bg-card); padding: 14px 12px; min-width: 0; }
+/* No box: the three numbers sit together in the middle, centred, with a thin line between them */
+.today-stats { grid-template-columns: repeat(3, auto); justify-content: center; }
+.tstat { padding: 4px 16px; min-width: 0; text-align: center; }
+.today-stats .tstat-label { white-space: nowrap; min-height: 0; }
+/* Equal room above and below the number (its font carries a little extra space above the digits) */
+.today-stats .tstat-value { line-height: 1; margin: 5px 0 8px; }
+.tstat + .tstat { border-left: 1px solid var(--border-light); }
+.tstat .tstat-link { text-align: center; }
 .tstat-label {
   font-size: 10px;
   letter-spacing: 0.1em;
@@ -1077,6 +1080,77 @@ body.no-scroll { overflow: hidden; }
 @keyframes slideUp {
   from { opacity: 0; transform: translateX(-50%) translateY(10px); }
   to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
+/* ── Home banner (Atrium) ──────────────────────────────────────
+   The same look as Utilis's Tasks screen (see shared/FAMILY.md, Design patterns).
+   Wide screens: a banner box at the top of Home, statue on the right, quote on the left. */
+.atrium-hero {
+  position: relative; overflow: hidden; background: #000; height: 260px; border-radius: var(--radius-lg);
+  display: flex; flex-direction: column; justify-content: flex-end; margin-bottom: 20px;
+}
+.atrium-hero img {
+  position: absolute; top: 0; bottom: 0; right: 0; height: 100%; width: 56%;
+  object-fit: cover; object-position: var(--fx, 50%) var(--fy, 30%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 45%); mask-image: linear-gradient(90deg, transparent 0%, #000 45%);
+  animation: heroIn 1.2s cubic-bezier(0.2, 0, 0.2, 1) both;
+}
+.atrium-hero::after {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(90deg, #0B0C0E 0%, rgba(11,12,14,.6) 45%, rgba(11,12,14,0) 70%), linear-gradient(180deg, transparent 60%, rgba(11,12,14,.6));
+}
+.hero-text { position: relative; z-index: 1; padding: 0 24px 22px; max-width: 70%; }
+.hero-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); }
+.hero-quote { font-family: var(--ff-serif); font-style: italic; font-weight: 500; font-size: 26px; line-height: 1.22; margin-top: 8px; text-shadow: 0 1px 16px rgba(0,0,0,.85); animation: quoteIn 1s .25s cubic-bezier(0.2, 0, 0.2, 1) both; }
+.hero-quote.long { font-size: 21px; }
+.hero-author { font-size: 10.5px; letter-spacing: .22em; text-transform: uppercase; color: #B4B6BB; margin-top: 8px; text-shadow: 0 1px 10px rgba(0,0,0,.9); animation: quoteIn 1s .35s cubic-bezier(0.2, 0, 0.2, 1) both; }
+.atrium-hero.settled img, .atrium-hero.settled .hero-quote, .atrium-hero.settled .hero-author { animation: none; }
+@keyframes heroIn { from { transform: scale(1.06); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes quoteIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.atrium-card { display: contents; }
+
+/* Phone: the statue and quote stay still; the numbers sit on a glass card you pull up over them.
+   The header is see-through until the card reaches it. */
+@media (max-width: 767px) {
+  .atrium-on { --hero-h: calc(360px + var(--header-h)); --lip: 28px; --hero-extra: 160px; }
+  .atrium-on .app-main { margin-top: 0; background: none; }
+  .atrium-on #view-dashboard { padding-top: 0; padding-bottom: 0; }
+  .atrium-on .header-date { display: none; }
+  .atrium-hero { position: fixed; top: 0; left: 0; right: 0; z-index: 0; margin: 0; border-radius: 0;
+    height: calc(var(--hero-h) + var(--hero-extra)); }
+  .atrium-hero img { width: 100%; -webkit-mask-image: none; mask-image: none;
+    transform: scale(calc(1 + var(--cover, 0) * .06)); transform-origin: 50% 30%; }
+  .atrium-hero::after { background: linear-gradient(180deg, rgba(11,12,14,.6) 0%, rgba(11,12,14,0) 24%, rgba(11,12,14,.15) 50%, rgba(11,12,14,.6) 80%, rgba(11,12,14,.72) 100%); }
+  .hero-text { max-width: none; padding: 0 20px calc(var(--lip) + var(--hero-extra) + 22px);
+    opacity: calc(1 - var(--cover, 0) * 1.4); transform: translateY(calc(var(--cover, 0) * -24px)); }
+  .hero-quote { font-size: 25px; }
+  .hero-quote.long { font-size: 20px; }
+  .atrium-card {
+    display: block; position: relative; z-index: 1;
+    margin: calc(var(--hero-h) - var(--lip)) -16px 0;
+    padding: 28px 16px 64px;   /* the body already leaves room for the bottom bar; this clears the Start button */
+    min-height: calc(100vh - var(--header-h) - var(--nav-h) - env(safe-area-inset-bottom, 0px) - 24px);
+    /* Frosted glass near the top, solid further down where the numbers are */
+    background: linear-gradient(180deg, rgba(24,26,30,.66) 0px, rgba(16,17,20,.86) 180px, var(--bg-base) 420px);
+    -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%);
+    border-radius: 28px 28px 0 0;
+    border-top: 1px solid rgba(255,255,255,.16);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 -18px 40px rgba(0,0,0,.55);
+  }
+  .atrium-card::after {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 280px; z-index: -1; pointer-events: none;
+    border-radius: 28px 28px 0 0;
+    background: radial-gradient(120% 70% at 15% 0%, rgba(255,255,255,.075), transparent 60%),
+      linear-gradient(115deg, transparent 30%, rgba(255,255,255,.035) 45%, transparent 60%);
+  }
+  .atrium-card::before { content: ""; position: absolute; top: 9px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: rgba(255,255,255,.16); }
+  html.atrium-snap, html.atrium-snap body { overscroll-behavior-y: none; }
+  /* No blur filter on the header (see the iPhone rule in shared/FAMILY.md) */
+  .atrium-on .app-header { background: transparent; border-bottom-color: transparent; transition: background .3s, border-color .3s; }
+  .atrium-on.scrolled .app-header { background: rgba(11,12,14,.96); border-bottom-color: var(--border); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .atrium-hero img, .hero-quote, .hero-author { animation: none; }
 }
 
 /* ── Responsive ────────────────────────────────────────────── */
