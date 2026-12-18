@@ -1162,3 +1162,59 @@ body.no-scroll { overflow: hidden; }
   .view { max-width: 680px; }
 
 }
+
+/* ── Wide screens: a sidebar on the left, as in Utilis ─────────
+   The bottom bar becomes the sidebar; the top header goes. Home gets Utilis's banner: no box, the
+   statue on the right running up to the top of the page and out to its right edge. */
+.side-only { display: none !important; }
+@media (min-width: 900px) {
+  :root { --side-w: 248px; }
+  body { padding-bottom: 0; }
+  .app-header { display: none; }
+  .bottom-nav {
+    top: 0; right: auto; width: var(--side-w); height: 100vh; padding: 28px 20px;
+    flex-direction: column; gap: 4px; border-top: 0; border-right: 1px solid var(--border);
+  }
+  .side-only { display: flex !important; }
+  .bottom-nav .app-logo { font-size: 22px; padding: 0 12px; margin-bottom: 24px; }
+  .nav-btn, .side-link {
+    flex: 0 0 44px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 12px;
+    padding: 0 12px; border-radius: 10px; color: var(--text-muted);
+  }
+  .nav-btn svg, .side-link svg { width: 20px; height: 20px; flex-shrink: 0; }
+  .nav-btn span, .side-link span { font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .nav-btn:hover:not(.active), .side-link:hover { color: var(--text-secondary); background: var(--bg-card); text-decoration: none; }
+  .nav-btn.active { background: var(--bg-input); }
+  .side-account { margin-top: auto; }
+
+  .app-main { margin: 0 0 0 var(--side-w); min-height: 100vh; }
+  .view { max-width: 1180px; margin: 0; padding: 28px 40px 56px; }
+  /* Forms read better narrower: the workout log and the weight page stop at 760px */
+  #view-log, #view-weight { max-width: 760px; }
+  .toast { bottom: 24px; left: calc(50% + var(--side-w) / 2); }
+
+  /* Home banner */
+  .atrium-hero { --statue-w: clamp(300px, 36%, 460px); background: none; border-radius: 0; height: 328px;
+    margin: -28px calc(-40px - max(0px, 100vw - var(--side-w) - 1180px)) 28px 0; }
+  .atrium-hero img {
+    width: var(--statue-w);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 38%), linear-gradient(180deg, #000 62%, transparent 100%);
+    -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent 0%, #000 38%), linear-gradient(180deg, #000 62%, transparent 100%); mask-composite: intersect;
+  }
+  .atrium-hero::after { display: none; }
+  .hero-text { max-width: none; padding: 0 calc(var(--statue-w) + 16px) 26px 0; }
+  .hero-quote { font-size: 32px; max-width: 18em; }
+  .hero-quote.long { font-size: 24px; }
+
+  /* Home: the numbers and the week's chart side by side, then Recent beside the lifts */
+  #view-dashboard { padding-bottom: 32px; }
+  .atrium-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; align-items: start; }
+  .atrium-card > .today-stats { justify-content: start; margin: 0; align-self: center; }
+  .atrium-card > .today-stats .tstat:first-child { padding-left: 0; }
+  .atrium-card > .dur-chart { margin: 0; }
+  .atrium-card > .today-section { margin: 0; }
+  .atrium-card > .empty-state { grid-column: 1 / -1; }
+  .start-btn { position: sticky; bottom: 24px; left: auto; transform: none; display: block;
+    width: 320px; margin: 32px 0 0; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+  body.entering .start-btn { animation-name: todayIn; }
+}

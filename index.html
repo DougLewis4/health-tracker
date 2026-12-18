@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Cormorant+Garamond:ital,wght@1,500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../shared/theme.css">
-  <link rel="stylesheet" href="styles.css?v=26">
+  <link rel="stylesheet" href="styles.css?v=29">
 </head>
 <body>
 
@@ -59,7 +59,9 @@
   <!-- Workout summary (shown after Finish) -->
   <div class="summary hidden" id="summary-screen"></div>
 
-  <nav class="bottom-nav">
+  <!-- Phone: the bar along the bottom. Wide screens: the sidebar on the left, as in Utilis. -->
+  <nav class="bottom-nav" aria-label="Main">
+    <span class="app-logo side-only">Firma</span>
     <button class="nav-btn active" data-view="dashboard">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
         <path d="M3 9.5L12 3l9 6.5V20a1 1 0 01-1 1H4a1 1 0 01-1-1V9.5z"/>
@@ -88,6 +90,14 @@
         <path d="M7 14V9a5 5 0 0110 0v5"/>
       </svg>
       <span>Weight</span>
+    </button>
+    <a class="side-link side-only" href="../utilis/">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M3.5 6l1.2 1.2L6.8 5M3.5 12l1.2 1.2 2.1-2.2M3.5 18l1.2 1.2 2.1-2.2"/></svg>
+      <span>Utilis</span>
+    </a>
+    <button class="side-link side-only side-account" onclick="window._openAccount()">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>
+      <span>Account</span>
     </button>
   </nav>
 
