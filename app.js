@@ -274,8 +274,9 @@ function formatDate(dateStr) {
 }
 
 function daysAgo(dateStr) {
-  const diffMs = new Date(todayStr()) - new Date(dateStr + "T12:00:00");
-  const diff = Math.round(diffMs / 86400000);
+  // Both dates at local noon (new Date("2026-12-17") alone means midnight in London, which read
+  // a weigh-in from today as "-1 days ago" in American time zones)
+  const diff = Math.round((dateFromStr(todayStr()) - dateFromStr(dateStr)) / 86400000);
   if (diff === 0) return "Today";
   if (diff === 1) return "Yesterday";
   return diff + " days ago";
@@ -344,11 +345,75 @@ function syncTimer() {
   document.querySelectorAll(".timer-slot").forEach(el => { el.innerHTML = timerChipHTML(); });
 }
 
+// ── Bike stopwatch ───────────────────────────────────────────
+// Start / Stop on the Log tab's Cardio box. Like the workout clock, it lives in localStorage so it
+// keeps counting if the app is closed. Stopping adds the time so far and fills in the minutes;
+// Start again carries on from there (for a break mid-ride).
+const BIKE_KEY = "bike_timer";   // { startedAt: ms or 0 while stopped, accumMs: time from earlier stretches }
+
+function bikeTimer() {
+  try { return JSON.parse(localStorage.getItem(BIKE_KEY)) || { startedAt: 0, accumMs: 0 }; }
+  catch (e) { return { startedAt: 0, accumMs: 0 }; }
+}
+function bikeElapsed(b = bikeTimer()) { return b.accumMs + (b.startedAt ? Date.now() - b.startedAt : 0); }
+function clearBikeTimer() { localStorage.removeItem(BIKE_KEY); }
+
+function cardioBoxHTML() {
+  const b = bikeTimer(), running = !!b.startedAt, ms = bikeElapsed(b);
+  return '<div class="section-title">Cardio</div>' +
+    '<div class="bike-timer' + (running ? " running" : "") + '">' +
+      '<span class="cardio-label">Bike</span>' +
+      '<span class="bike-time" aria-live="off">' + formatElapsed(ms) + '</span>' +
+      (ms && !running ? '<button class="link-btn muted bike-reset" onclick="window._bikeReset()">Reset</button>' : '') +
+      '<button class="bike-btn' + (running ? " stop" : "") + '" onclick="window._bike' + (running ? "Stop" : "Start") + '()">' +
+        (running ? "Stop" : ms ? "Resume" : "Start") + '</button>' +
+    '</div>' +
+    '<div class="cardio-row bike-manual">' +
+      '<span class="cardio-unit">Minutes</span>' +
+      '<input type="number" class="input-field cardio-input" id="log-cardio" min="0" placeholder="0" value="' + esc(String(logState.cardio || "")) + '"' +
+        ' onchange="window._setCardio(this.value, false)">' +
+      '<span class="cardio-unit">' + (running ? "filled in when you stop" : "or type them in") + '</span>' +
+    '</div>';
+}
+function refreshCardioBox() {
+  const el = document.getElementById("cardio-box");
+  if (el) el.innerHTML = cardioBoxHTML();
+}
+
+window._bikeStart = function() {
+  const b = bikeTimer();
+  if (b.startedAt) return;
+  b.startedAt = Date.now();
+  localStorage.setItem(BIKE_KEY, JSON.stringify(b));
+  startTimerIfNeeded();   // riding counts as the workout having started
+  document.querySelectorAll(".timer-slot").forEach(el => { el.innerHTML = timerChipHTML(); });
+  refreshCardioBox();
+};
+window._bikeStop = function() {
+  const b = bikeTimer();
+  if (!b.startedAt) return;
+  b.accumMs += Date.now() - b.startedAt;
+  b.startedAt = 0;
+  localStorage.setItem(BIKE_KEY, JSON.stringify(b));
+  logState.cardio = String(Math.max(1, Math.round(b.accumMs / 60000)));
+  syncTimer();
+  refreshCardioBox();
+};
+window._bikeReset = function() {
+  clearBikeTimer();
+  logState.cardio = "";
+  syncTimer();
+  refreshCardioBox();
+};
+
 setInterval(() => {
   const t = timerStartedAt();
-  if (!t) return;
-  const text = formatElapsed(Date.now() - t);
-  document.querySelectorAll(".workout-timer-time").forEach(el => { el.textContent = text; });
+  if (t) {
+    const text = formatElapsed(Date.now() - t);
+    document.querySelectorAll(".workout-timer-time").forEach(el => { el.textContent = text; });
+  }
+  const b = bikeTimer();
+  if (b.startedAt) document.querySelectorAll(".bike-timer.running .bike-time").forEach(el => { el.textContent = formatElapsed(bikeElapsed(b)); });
 }, 1000);
 
 function toast(msg) {
@@ -393,10 +458,15 @@ async function loadBodyweights() {
   allBodyweights = snap.docs.map(d => ({ id: d.id, ...d.data() }));
 }
 
+// One weigh-in per day: logging again for a day replaces that day's weight (and clears any
+// extra weigh-ins an older version of Firma saved for the same day)
 function saveBodyweightDoc(date, weight) {
-  const ref = doc(userCol("bodyweight"));
+  const sameDay = allBodyweights.filter(w => w.date === date);
+  const ref = sameDay.length ? doc(userCol("bodyweight"), sameDay[0].id) : doc(userCol("bodyweight"));
   setDoc(ref, { date, weight: parseFloat(weight), savedAt: serverTimestamp() })
     .catch(e => { console.error(e); toast("A weigh-in couldn't be saved to the server"); });
+  sameDay.slice(1).forEach(w => deleteDoc(doc(userCol("bodyweight"), w.id)).catch(e => console.error(e)));
+  allBodyweights = allBodyweights.filter(w => w.date !== date);
   allBodyweights.unshift({ id: ref.id, date, weight: parseFloat(weight) });
   allBodyweights.sort((a, b) => b.date.localeCompare(a.date));
 }
@@ -745,30 +815,31 @@ function recoveryTileHTML() {
 
 // Every set of a workout, grouped by exercise, for the expandable Recent rows
 function workoutDetailHTML(w, prs) {
+  // One line per exercise. Sets in a row at the same weight are written once: "240 × 8, 8, 6".
   const exHTML = (w.exercises || []).map(ex => {
     const byReps = !exTop(ex);
-    const rows = (ex.sets || []).map((set, i) => {
+    const groups = [];
+    (ex.sets || []).forEach(set => {
       const wt = parseFloat(set.weight) || 0, reps = parseInt(set.reps) || 0;
-      return '<div class="detail-set">' +
-        '<span class="detail-n">' + (i + 1) + '</span>' +
-        '<span class="detail-wt">' + (byReps ? "" : wt + ' <small>lbs</small>') + '</span>' +
-        '<span class="detail-x">' + (byReps ? "" : "×") + '</span>' +
-        '<span class="detail-reps">' + reps + ' <small>reps</small></span>' +
-      '</div>';
-    }).join("");
-    const vol = exVolume(ex);
+      const last = groups[groups.length - 1];
+      if (last && (byReps || last.wt === wt)) last.reps.push(reps);
+      else groups.push({ wt, reps: [reps] });
+    });
+    // Each weight's sets stay together on one line; a long line breaks only between weights
+    const setsText = groups.map(g => '<span class="detail-group">' + (byReps
+      ? '<b>' + g.reps.join(", ") + '</b> reps'
+      : '<b>' + g.wt + '</b> × ' + g.reps.join(", ")) + '</span>').join('<span class="detail-sep">·</span>');
     return '<div class="detail-ex">' +
-      '<div class="detail-ex-head">' +
-        '<span class="detail-ex-name">' + esc(ex.name) + (prs.includes(ex.name) ? ' <span class="pr-badge new-pr">PR</span>' : '') + '</span>' +
-        '<span class="detail-ex-vol">' + (vol ? Math.round(vol).toLocaleString("en-US") + " lbs" : (ex.sets || []).length + " sets") + '</span>' +
-      '</div>' + rows +
+      '<span class="detail-ex-name">' + esc(ex.name) + '</span>' +
+      '<span class="detail-pr">' + (prs.includes(ex.name) ? 'PR' : '') + '</span>' +
+      '<span class="detail-sets">' + setsText + '</span>' +
     '</div>';
   }).join("");
   const extras = [];
-  if (w.cardio) extras.push('<div class="detail-extra"><span>Bike</span><span>' + parseInt(w.cardio) + ' min</span></div>');
-  if (w.durationMin) extras.push('<div class="detail-extra"><span>Workout time</span><span>' + w.durationMin + ' min</span></div>');
-  if (w.notes) extras.push('<div class="detail-notes">“' + esc(w.notes) + '”</div>');
-  return exHTML + extras.join("");
+  if (w.cardio) extras.push('Bike ' + parseInt(w.cardio) + ' min');
+  return exHTML +
+    (extras.length ? '<div class="detail-extra">' + extras.join(" · ") + '</div>' : '') +
+    (w.notes ? '<div class="detail-notes">“' + esc(w.notes) + '”</div>' : '');
 }
 
 window._toggleRecent = function(btn) {
@@ -1221,17 +1292,19 @@ function currentActiveEx() {
 }
 
 function logStatsHTML() {
-  let done = 0, total = 0, vol = 0, prs = 0;
+  let done = 0, total = 0, exDone = 0, exTotal = 0, prs = 0;
   for (const [name, sets] of Object.entries(logState.exercises)) {
     total += sets.length;
     const doneSets = sets.filter(s => s.done);
     done += doneSets.length;
-    vol += doneSets.reduce((t, s) => t + (parseFloat(s.weight) || 0) * (parseInt(s.reps) || 0), 0);
+    exTotal++;
+    if (exerciseComplete(sets)) exDone++;
     if (liftIsPR(name, doneSets)) prs++;
   }
-  return '<div class="lstat"><div class="lstat-label">Sets</div><div class="lstat-value">' + done + '<span class="lstat-of">/' + total + '</span></div></div>' +
-    '<div class="lstat"><div class="lstat-label">Volume</div><div class="lstat-value">' + Math.round(vol).toLocaleString("en-US") + '</div></div>' +
-    '<div class="lstat"><div class="lstat-label">PRs</div><div class="lstat-value accent">' + prs + '</div></div>';
+  // The same look as the Weight and Progress numbers: no box, equal columns, thin dividers
+  return '<div class="tstat"><div class="tstat-label">Sets</div><div class="tstat-value">' + done + '<span class="lstat-of">/' + total + '</span></div><div class="tstat-unit">done</div></div>' +
+    '<div class="tstat"><div class="tstat-label">Exercises</div><div class="tstat-value">' + exDone + '<span class="lstat-of">/' + exTotal + '</span></div><div class="tstat-unit">done</div></div>' +
+    '<div class="tstat"><div class="tstat-label">PRs</div><div class="tstat-value accent">' + prs + '</div><div class="tstat-unit">' + (prs === 1 ? "new record" : "new records") + '</div></div>';
 }
 
 // True if these sets beat every earlier session of the exercise
@@ -1268,36 +1341,35 @@ function renderLog() {
       '<div class="log-head-main">' +
         '<div class="log-head-name">' + esc(logDisplayName()) + '</div>' +
         '<span class="timer-slot">' + timerChipHTML() + '</span>' +
-        '<input type="date" class="log-date-input" id="log-date" value="' + esc(logState.date) + '" aria-label="Workout date">' +
+        // The workout's day: reads "Today" and opens the date picker when tapped, as on the Weight tab
+        '<label class="bw-date-link log-date-link"><span id="log-date-text">' + esc(weighInWhen(logState.date)) + '</span>' +
+          '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+          '<input type="date" id="log-date" value="' + esc(logState.date) + '" max="' + todayStr() + '" aria-label="Workout date"' +
+            ' onclick="try { this.showPicker(); } catch (e) {}"></label>' +
       '</div>' +
       '<button class="finish-btn" id="finish-top" onclick="window._finishWorkout(this)">Finish</button>' +
     '</header>' +
 
-    '<section class="log-stats" id="log-stats">' + logStatsHTML() + '</section>' +
+    '<section class="today-stats log-tstats" id="log-stats">' + logStatsHTML() + '</section>' +
 
     '<div class="log-exercises">' +
-      names.map(n => n === active ? activeCardHTML(n) : compactRowHTML(n)).join("") +
+      // Finished exercises drop to the bottom, below the ones still to do
+      [...names.filter(n => !exerciseComplete(logState.exercises[n])), ...names.filter(n => exerciseComplete(logState.exercises[n]))]
+        .map(n => n === active ? activeCardHTML(n) : compactRowHTML(n)).join("") +
     '</div>' +
 
     '<button class="add-ex-btn" onclick="window._openSheet()">+ Add exercise</button>' +
 
-    '<div class="cardio-section"><div class="section-title">Cardio</div>' +
-      '<div class="cardio-row">' +
-        '<span class="cardio-label">Bike</span>' +
-        '<input type="number" class="input-field cardio-input" id="log-cardio" min="0" placeholder="0" value="' + esc(logState.cardio) + '">' +
-        '<span class="cardio-unit">min</span>' +
-      '</div></div>' +
+    '<div class="cardio-section" id="cardio-box">' + cardioBoxHTML() + '</div>' +
 
-    '<div class="notes-section"><label class="input-label" for="log-notes">Notes</label>' +
-      '<textarea class="input-field notes-input" id="log-notes" placeholder="How did it feel?"></textarea>' +
-    '</div>' +
 
     '<button class="btn-primary save-btn" onclick="window._finishWorkout(this)">Finish workout</button>';
 
-  document.getElementById("log-notes").value = logState.notes;
-  document.getElementById("log-date").addEventListener("change", e => { logState.date = e.target.value || todayStr(); saveDraft(); });
-  document.getElementById("log-cardio").addEventListener("change", e => { logState.cardio = e.target.value; syncTimer(); });
-  document.getElementById("log-notes").addEventListener("change", e => { logState.notes = e.target.value; saveDraft(); });
+  document.getElementById("log-date").addEventListener("change", e => {
+    if (!e.target.value || e.target.value > todayStr()) e.target.value = todayStr();
+    logState.date = e.target.value; saveDraft();
+    document.getElementById("log-date-text").textContent = weighInWhen(logState.date);
+  });
 }
 
 function activeCardHTML(name) {
@@ -1327,7 +1399,7 @@ function activeCardHTML(name) {
   return '<section class="ex-card" id="exrow_' + id + '">' +
     '<div class="ex-card-head">' +
       '<div class="ex-card-title">' +
-        '<div class="ex-card-name">' + esc(name) + '<span class="pr-slot" id="pr_' + id + '">' + (liftIsPR(name, sets.filter(s => s.done)) ? '<span class="pr-badge new-pr">NEW PR</span>' : '') + '</span></div>' +
+        '<div class="ex-card-name">' + esc(name) + '<span class="pr-slot" id="pr_' + id + '">' + (liftIsPR(name, sets.filter(s => s.done)) ? '<span class="ex-pr">PR</span>' : '') + '</span></div>' +
         '<div class="ex-card-last">' + (last ? "Last time · " + shortDate(last.date) + " · " + setsSummary(last.ex.sets) : "First time logging this") + '</div>' +
       '</div>' +
       (lib?.cues?.length ? '<button class="form-cues-btn" onclick="window._toggleCues(\'' + id + '\')">Form</button>' : '') +
@@ -1389,7 +1461,7 @@ window._updSet = function(exName, i, field, val) {
   const stats = document.getElementById("log-stats");
   if (stats) stats.innerHTML = logStatsHTML();
   const pr = document.getElementById("pr_" + safeId(exName));
-  if (pr) pr.innerHTML = liftIsPR(exName, sets.filter(s => s.done)) ? '<span class="pr-badge new-pr">NEW PR</span>' : '';
+  if (pr) pr.innerHTML = liftIsPR(exName, sets.filter(s => s.done)) ? '<span class="ex-pr">PR</span>' : '';
 };
 
 // Marks a set done (filling reps from last time if left blank) or un-marks it.
@@ -1462,6 +1534,7 @@ window._finishWorkout = async function(btn) {
     };
   }).filter(e => e.sets.length);
 
+  if (bikeTimer().startedAt) window._bikeStop();
   if (exercises.length === 0 && !logState.cardio) {
     toast("Log at least one set first");
     btn.textContent = "Finish";
@@ -1488,6 +1561,7 @@ window._finishWorkout = async function(btn) {
     logState = { date: todayStr(), exercises: {}, cardio: "", notes: "" };
     activeEx = null;
     clearTimer();
+    clearBikeTimer();
     localStorage.removeItem(DRAFT_KEY);
     showSummary(saved, elapsedMs);
     if (!navigator.onLine) toast("Saved on this phone — it will sync when you're back online");
@@ -1805,21 +1879,23 @@ function renderProgress() {
       '</label>' +
     '</header>' +
 
+    '<section class="prog-top">' + headline + '</section>' +
+
+    (points.length > 1 ? '<div class="prog-chart"><canvas id="prog-chart" aria-label="' + esc(name) + ' top set over time" role="img"></canvas></div>' : '') +
+
+    // The range buttons sit under the chart, as on the Weight tab
     '<div class="range-seg" role="group" aria-label="Time range">' +
       Object.keys(PROGRESS_RANGES).map(r =>
         '<button class="' + (r === progressRange ? "on" : "") + '" aria-pressed="' + (r === progressRange) + '" onclick="window._progressRange(\'' + r + '\')">' + r + '</button>'
       ).join("") +
     '</div>' +
 
-    '<section class="prog-top">' + headline + '</section>' +
-
-    (points.length > 1 ? '<div class="prog-chart"><canvas id="prog-chart" aria-label="' + esc(name) + ' top set over time" role="img"></canvas></div>' : '') +
-
-    '<section class="prog-stats">' +
-      '<div class="pstat"><div class="pstat-label">Est. 1RM</div><div class="pstat-value">' + (e1rm ?? "—") + '</div></div>' +
-      '<div class="pstat"><div class="pstat-label">Sessions</div><div class="pstat-value">' + points.length + '</div></div>' +
-      '<div class="pstat"><div class="pstat-label">Best vol</div><div class="pstat-value">' + (bestVol ? Math.round(bestVol).toLocaleString("en-US") : "—") + '</div></div>' +
-      '<div class="pstat"><div class="pstat-label">Best</div><div class="pstat-value accent">' + best + '</div></div>' +
+    // The same look as the Weight tab's Start / Lowest / Highest: no boxes, equal columns, thin dividers
+    '<section class="today-stats prog-tstats">' +
+      '<div class="tstat"><div class="tstat-label">Est. 1RM</div><div class="tstat-value">' + (e1rm ?? "—") + '</div><div class="tstat-unit">' + (e1rm ? "lbs" : "&nbsp;") + '</div></div>' +
+      '<div class="tstat"><div class="tstat-label">Sessions</div><div class="tstat-value">' + points.length + '</div><div class="tstat-unit">' + ({ "3M": "3 months", "6M": "6 months", "1Y": "1 year", "All": "all time" })[progressRange] + '</div></div>' +
+      '<div class="tstat"><div class="tstat-label">Best vol</div><div class="tstat-value">' + (bestVol ? Math.round(bestVol).toLocaleString("en-US") : "—") + '</div><div class="tstat-unit">' + (bestVol ? "lbs" : "&nbsp;") + '</div></div>' +
+      '<div class="tstat"><div class="tstat-label">Best</div><div class="tstat-value accent">' + best + '</div><div class="tstat-unit">' + unit + '</div></div>' +
     '</section>' +
 
     '<section class="prog-history">' +
@@ -1894,94 +1970,213 @@ window._progressRange = function(r) {
 };
 
 // ── Body Weight ──────────────────────────────────────────────
+// Layout (Option A, "the trend"): today's weight big at the top with the change over the chosen
+// range, a chart you can tap for any weigh-in, the range buttons, start / lowest / highest,
+// a − / + logger that starts from the last weight, then one row per month.
+// The ranges are the same as Progress (3M, 6M, 1Y, All); they narrow everything below the logger's top.
+let weightRange = "All";
+let bwDraft = null;   // the weight in the logger, kept while − / + are tapped
+
+// Weigh-ins inside the chosen range, oldest first. allBodyweights lists the newest first, so
+// reversing before sorting keeps two weigh-ins on one day in the order they were logged.
+function weightsInRange() {
+  const sorted = [...allBodyweights].reverse().sort((a, b) => a.date.localeCompare(b.date));
+  const months = PROGRESS_RANGES[weightRange];
+  if (!months) return sorted;
+  const cut = dateFromStr(todayStr());
+  cut.setMonth(cut.getMonth() - months);
+  return sorted.filter(w => w.date >= isoDate(cut));
+}
+
+window._weightRange = function(r) {
+  weightRange = r;
+  renderWeightView();
+};
+
+const oneDp = n => (Math.round(n * 10) / 10).toFixed(1);
+
+// "Today", "Yesterday", or the date
+function weighInWhen(d) {
+  const ago = daysAgo(d);
+  return ago === "Today" || ago === "Yesterday" ? ago : shortDate(d);
+}
+
+// One row per month in the range, newest first: the month's average, the change from the
+// month before, and how many weigh-ins it had
+function monthRowsHTML(list) {
+  const byMonth = {};
+  list.forEach(w => { (byMonth[w.date.slice(0, 7)] ||= []).push(w.weight); });
+  const keys = Object.keys(byMonth).sort().reverse();
+  // The month before the range's first one, so its change can be shown too
+  const all = [...allBodyweights];
+  return keys.map((k, i) => {
+    const vals = byMonth[k], avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+    let prevVals = byMonth[keys[i + 1]];
+    if (!prevVals) {
+      const earlier = all.filter(w => w.date.slice(0, 7) < k).map(w => w.date.slice(0, 7)).sort().pop();
+      prevVals = earlier ? all.filter(w => w.date.startsWith(earlier)).map(w => w.weight) : null;
+    }
+    const prev = prevVals ? prevVals.reduce((a, b) => a + b, 0) / prevVals.length : null;
+    const ch = prev === null ? null : avg - prev;
+    const name = dateFromStr(k + "-01").toLocaleDateString("en-US", { month: "long", year: k.slice(0, 4) === todayStr().slice(0, 4) ? undefined : "numeric" });
+    return '<div class="bw-month">' +
+      '<span class="bw-month-name">' + name + '</span>' +
+      '<span class="bw-month-avg">' + oneDp(avg) + '</span>' +
+      '<span class="bw-month-ch' + (ch !== null && ch < 0 ? " down" : "") + '">' +
+        (ch === null || Math.abs(ch) < 0.05 ? "" : (ch < 0 ? "▼ " : "▲ ") + oneDp(Math.abs(ch))) + '</span>' +
+      '<span class="bw-month-n">' + vals.length + (vals.length === 1 ? " log" : " logs") + '</span>' +
+    '</div>';
+  }).join("");
+}
+
 function renderWeightView() {
   const el = document.getElementById("view-weight");
   const latest = allBodyweights[0];
+  const inRange = weightsInRange();
+  if (bwDraft === null) bwDraft = latest ? latest.weight : "";
+
+  let hero, chartPart = "", stats = "", months = "";
+  if (!latest) {
+    hero = '<div class="bw-empty">No weight logged yet. Enter today\'s below.</div>';
+  } else {
+    let badge = "", sub = "";
+    if (inRange.length >= 2) {
+      const first = inRange[0], last = inRange[inRange.length - 1];
+      const ch = last.weight - first.weight;
+      const weeks = daysBetween(first.date, last.date) / 7;
+      badge = Math.abs(ch) < 0.05 ? '<span class="bw-badge flat">No change · ' + weightRange + '</span>'
+        : '<span class="bw-badge' + (ch < 0 ? "" : " up") + '">' + (ch < 0 ? "▼ " : "▲ ") + oneDp(Math.abs(ch)) + ' lbs · ' + weightRange + '</span>';
+      if (weeks >= 1) sub = '<div class="bw-sub">' + oneDp(Math.abs(ch / weeks)) + ' lbs a week ' + (ch < 0 ? "down" : "up") + ' on average, since ' + shortDate(first.date) + '</div>';
+    }
+    hero =
+      '<div class="bw-hero">' +
+        '<div><div class="view-eyebrow">' + esc(weighInWhen(latest.date)) + '</div>' +
+          '<div class="bw-big">' + latest.weight + '<small>lbs</small></div></div>' +
+        badge +
+      '</div>' + sub;
+
+    if (inRange.length >= 2) {
+      const ws = inRange.map(w => w.weight);
+      chartPart = '<div class="bw-chart"><canvas id="bw-chart" role="img" aria-label="Body weight over time. Tap the chart to see a weigh-in."></canvas></div>';
+      stats =
+        '<section class="today-stats bw-stats">' +
+          '<div class="tstat"><div class="tstat-label">Start</div><div class="tstat-value">' + inRange[0].weight + '</div><div class="tstat-unit">' + shortDate(inRange[0].date) + '</div></div>' +
+          '<div class="tstat"><div class="tstat-label">Lowest</div><div class="tstat-value">' + Math.min(...ws) + '</div><div class="tstat-unit">lbs</div></div>' +
+          '<div class="tstat"><div class="tstat-label">Highest</div><div class="tstat-value">' + Math.max(...ws) + '</div><div class="tstat-unit">lbs</div></div>' +
+        '</section>';
+    } else if (allBodyweights.length >= 2) {
+      chartPart = '<div class="bw-note">Fewer than two weigh-ins in this range. Try a longer one.</div>';
+    } else {
+      chartPart = '<div class="bw-note">Log a few more weights to see your trend.</div>';
+    }
+    if (inRange.length) months = '<div class="today-section-head bw-head"><span>By month</span></div><div class="bw-months">' + monthRowsHTML(inRange) + '</div>';
+  }
 
   el.innerHTML =
-    '<div class="view-header">' +
-      '<div>' +
-        '<div class="view-eyebrow">Tracking</div>' +
-        '<h2 class="view-title">Body Weight</h2>' +
-      '</div>' +
-    '</div>' +
-    '<div class="weight-log-card">' +
-      (latest
-        ? '<div class="current-weight-display">' +
-            '<div class="current-weight-value">' + latest.weight + '</div>' +
-            '<div class="current-weight-unit">lbs</div>' +
-            '<div class="current-weight-date">' + esc(daysAgo(latest.date)) + '</div>' +
-          '</div>'
-        : '<div class="current-weight-empty">No weight logged yet</div>') +
-      '<div class="weight-log-form">' +
-        '<input type="number" class="input-field weight-input" id="bw-val"' +
-          ' placeholder="Enter weight (lbs)" step="0.1" min="50" max="500">' +
-        '<input type="date" class="input-field" id="bw-date" value="' + todayStr() + '">' +
-        '<button class="btn-primary" onclick="window._saveBW()">Log Weight</button>' +
-      '</div>' +
-    '</div>' +
+    '<div class="view-header"><div><div class="view-eyebrow">Tracking</div><h2 class="view-title">Body Weight</h2></div></div>' +
+    hero + chartPart +
     (allBodyweights.length >= 2
-      ? '<div class="weight-stats">' + weightStatsHTML() + '</div>' +
-          '<div class="chart-container"><canvas id="bw-chart"></canvas></div>'
-      : '<div class="empty-state"><div class="empty-sub">Log a few weights to see your trend chart</div></div>');
+      ? '<div class="range-seg bw-range" role="group" aria-label="Time range">' +
+          Object.keys(PROGRESS_RANGES).map(r =>
+            '<button class="' + (r === weightRange ? "on" : "") + '" aria-pressed="' + (r === weightRange) + '" onclick="window._weightRange(\'' + r + '\')">' + r + '</button>'
+          ).join("") +
+        '</div>'
+      : '') +
+    stats +
+    '<div class="bw-log">' +
+      '<div class="bw-stepper">' +
+        '<button class="bw-step" aria-label="Down 0.1 lbs" onclick="window._bwStep(-0.1)">−</button>' +
+        '<label class="bw-val-wrap"><input id="bw-val" class="bw-val" type="text" inputmode="decimal" placeholder="—" value="' + esc(String(bwDraft)) + '" aria-label="Weight in lbs" oninput="window._bwTyped(this.value)"><small>lbs</small></label>' +
+        '<button class="bw-step" aria-label="Up 0.1 lbs" onclick="window._bwStep(0.1)">+</button>' +
+      '</div>' +
+      '<button class="bw-log-btn" onclick="window._saveBW()">Log</button>' +
+    '</div>' +
+    // The day being logged: reads "Today" and opens the date picker when tapped (for a missed or
+    // corrected day). The real date box sits invisibly on top of the words.
+    '<div class="bw-date"><label class="bw-date-link"><span id="bw-date-text">Today</span>' +
+      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>' +
+      '<input type="date" id="bw-date" value="' + todayStr() + '" max="' + todayStr() + '" aria-label="Day to log for"' +
+        ' onclick="try { this.showPicker(); } catch (e) {}" onchange="window._bwDate(this)"></label></div>' +
+    months;
 
-  if (allBodyweights.length >= 2) renderBWChart();
+  if (inRange.length >= 2) renderBWChart(inRange);
 }
 
-function weightStatsHTML() {
-  const sorted = [...allBodyweights].sort((a, b) => a.date.localeCompare(b.date));
-  const first = sorted[0].weight;
-  const last  = sorted[sorted.length - 1].weight;
-  const delta = (last - first).toFixed(1);
-  const low   = Math.min(...sorted.map(w => w.weight));
-  const high  = Math.max(...sorted.map(w => w.weight));
-  return '<div class="stats-grid">' +
-    '<div class="stat-card"><div class="stat-label">Starting</div>' +
-      '<div class="stat-value">' + first + '</div><div class="stat-sub">lbs</div></div>' +
-    '<div class="stat-card"><div class="stat-label">Change</div>' +
-      '<div class="stat-value ' + (delta >= 0 ? "positive" : "negative") + '">' + (delta > 0 ? "+" : "") + delta + '</div>' +
-      '<div class="stat-sub">lbs</div></div>' +
-    '<div class="stat-card"><div class="stat-label">Range</div>' +
-      '<div class="stat-value" style="font-size:18px">' + low + '–' + high + '</div>' +
-      '<div class="stat-sub">lbs</div></div>' +
-  '</div>';
-}
+window._bwStep = function(d) {
+  const v = parseFloat(document.getElementById("bw-val").value) || parseFloat(bwDraft) || allBodyweights[0]?.weight || 0;
+  bwDraft = oneDp(Math.max(0, v + d));
+  document.getElementById("bw-val").value = bwDraft;
+};
+window._bwTyped = function(v) { bwDraft = v; };
+window._bwDate = function(input) {
+  if (!input.value || input.value > todayStr()) input.value = todayStr();
+  document.getElementById("bw-date-text").textContent = weighInWhen(input.value);
+};
 
-function renderBWChart() {
-  const sorted = [...allBodyweights].sort((a, b) => a.date.localeCompare(b.date));
+// The vertical guide line drawn through the weigh-in being shown
+const bwGuide = {
+  id: "bwGuide",
+  afterDatasetsDraw(chart) {
+    const a = chart.tooltip?.getActiveElements?.() || [];
+    if (!a.length) return;
+    const x = a[0].element.x, { top, bottom } = chart.chartArea, c = chart.ctx;
+    c.save(); c.strokeStyle = "rgba(242,241,238,.28)"; c.lineWidth = 1; c.setLineDash([3, 3]);
+    c.beginPath(); c.moveTo(x, top); c.lineTo(x, bottom); c.stroke(); c.restore();
+  }
+};
+
+function renderBWChart(sorted) {
   const ctx = document.getElementById("bw-chart");
   if (!ctx) return;
   if (weightChart) weightChart.destroy();
+  const last = sorted.length - 1;
   weightChart = new Chart(ctx.getContext("2d"), {
     type: "line",
     data: {
-      labels: sorted.map(d => formatDate(d.date)),
+      labels: sorted.map(d => shortDate(d.date)),
       datasets: [{ data: sorted.map(d => d.weight),
-        borderColor: "#E08A45", backgroundColor: "rgba(224,138,69,0.12)",
-        borderWidth: 2.5, pointBackgroundColor: "#E08A45",
-        pointRadius: 4, tension: 0.35, fill: true }]
+        borderColor: "#E08A45", borderWidth: 2, tension: 0.35, fill: true,
+        backgroundColor: c => {
+          const a = c.chart.chartArea; if (!a) return "rgba(224,138,69,0.12)";
+          const g = c.chart.ctx.createLinearGradient(0, a.top, 0, a.bottom);
+          g.addColorStop(0, "rgba(224,138,69,0.30)"); g.addColorStop(1, "rgba(224,138,69,0)");
+          return g;
+        },
+        // Only the latest weigh-in is marked; tapping shows any of them
+        pointRadius: sorted.map((_, i) => i === last ? 4 : 0),
+        pointBackgroundColor: "#0B0C0E", pointBorderColor: "#E08A45", pointBorderWidth: 2,
+        pointHoverRadius: 5, pointHoverBackgroundColor: "#E08A45", pointHitRadius: 14 }]
     },
     options: {
-      responsive: true,
+      responsive: true, maintainAspectRatio: false,
+      // Tap (or point) anywhere above a date to see that weigh-in
+      interaction: { mode: "index", intersect: false },
       plugins: { legend: { display: false }, tooltip: {
-        backgroundColor: "#15171A", borderColor: "#2C3036", borderWidth: 1,
-        titleColor: "#F2F1EE", bodyColor: "#B4B7BC", padding: 12 }},
+        backgroundColor: "#15171A", borderColor: "#2C3036", borderWidth: 1, displayColors: false,
+        titleColor: "#8B8F96", titleFont: { size: 11, weight: "500" }, bodyColor: "#F2F1EE", bodyFont: { size: 15, weight: "600" },
+        padding: 10, caretSize: 0,
+        callbacks: {
+          title: items => dateFromStr(sorted[items[0].dataIndex].date).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" }),
+          label: item => item.parsed.y + " lbs"
+        } } },
       scales: {
-        x: { ticks: { color: "#8B8F96", maxRotation: 40, font: { size: 11 } }, grid: { color: "#1C1F23" } },
-        y: { ticks: { color: "#8B8F96" }, grid: { color: "#1C1F23" },
-             title: { display: true, text: "lbs", color: "#8B8F96" } }
+        x: { ticks: { color: "#8B8F96", maxRotation: 0, autoSkip: true, maxTicksLimit: 4, font: { size: 10 } }, grid: { display: false }, border: { display: false } },
+        y: { position: "right", ticks: { color: "#8B8F96", maxTicksLimit: 4, font: { size: 10 } }, grid: { color: "#1C1F23" }, border: { display: false } }
       }
-    }
+    },
+    plugins: [bwGuide]
   });
 }
 
 window._saveBW = async function() {
   const val  = document.getElementById("bw-val").value;
   const date = document.getElementById("bw-date").value;
-  if (!val || !date) { toast("Enter a weight and date first"); return; }
+  if (!val || !date || !(parseFloat(val) > 0)) { toast("Enter a weight and date first"); return; }
+  const replacing = allBodyweights.some(w => w.date === date);
   try {
     await saveBodyweightDoc(date, val);
-    toast("Weight logged!");
+    toast(replacing ? "Updated " + weighInWhen(date).replace(/^[TY]/, c => c.toLowerCase()) + "'s weight" : "Weight logged!");
+    bwDraft = null;
     renderWeightView();
   } catch (e) {
     toast("Error saving — please try again");
@@ -2185,7 +2380,7 @@ async function wipeOfflineDataAndReload() {
 
 // Per-device leftovers from the previous person on this phone
 function clearPersonalDeviceData() {
-  [DRAFT_KEY, TIMER_KEY, ACCESS_KEY, "progress_ex", "whoop_access_token", "whoop_refresh_token", "whoop_token_expires", "whoop_state", WHOOP_SYNC_KEY, WHOOP_HISTORY_KEY]
+  [DRAFT_KEY, TIMER_KEY, BIKE_KEY, ACCESS_KEY, "progress_ex", "whoop_access_token", "whoop_refresh_token", "whoop_token_expires", "whoop_state", WHOOP_SYNC_KEY, WHOOP_HISTORY_KEY]
     .forEach(k => localStorage.removeItem(k));
   logState = { date: todayStr(), exercises: {}, cardio: "", notes: "" };
   allWorkouts = []; allBodyweights = []; whoopData = null; isAdmin = false; appStarted = false;
