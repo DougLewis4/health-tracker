@@ -1139,7 +1139,10 @@ body.no-scroll { overflow: hidden; }
    The header is see-through until the card reaches it. */
 @media (max-width: 767px) {
   .atrium-on { --hero-h: calc(360px + var(--header-h)); --lip: 28px; --hero-extra: 160px; }
-  .atrium-on .app-main { margin-top: 0; background: none; }
+  /* flow-root keeps the gap above the card inside this box. Without it the gap leaked out to the
+     page, making the page taller than its content (so the card could scroll up under the Firma bar)
+     and moving the top resting point down to the card. No minimum height: the card's own fills the screen. */
+  .atrium-on .app-main { margin-top: 0; background: none; min-height: 0; display: flow-root; }
   .atrium-on #view-dashboard { padding-top: 0; padding-bottom: 0; }
   .atrium-hero { position: fixed; top: 0; left: 0; right: 0; z-index: 0; margin: 0; border-radius: 0;
     height: calc(var(--hero-h) + var(--hero-extra)); }

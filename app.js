@@ -898,8 +898,9 @@ function onScroll() {
   document.body.classList.toggle("scrolled", scrollY >= travel - 2);
   return travel;
 }
-// Heading back up and coming to rest with the card partway down the statue glides it the rest of
-// the way. Scrolling down never snaps, and nothing moves while a finger is on the screen.
+// Coming to rest with the card partway up the statue glides it the rest of the way: scrolling down
+// lifts the card's top to just under the Firma bar, scrolling up drops it back to show the statue.
+// Nothing moves while a finger is on the screen, or once the card is past the bar.
 let lastY = 0, headingUp = false, touching = false, settleTimer = null;
 function onScrollSettle() {
   const y = scrollY;
@@ -909,9 +910,13 @@ function onScrollSettle() {
   settleTimer = setTimeout(settle, 140);
 }
 function settle() {
-  if (touching || !headingUp || !document.body.classList.contains("atrium-on") || !phoneQuery.matches) return;
+  if (touching || !document.body.classList.contains("atrium-on") || !phoneQuery.matches) return;
   const travel = onScroll();
-  if (travel && scrollY > 0 && scrollY < travel - 2) window.scrollTo({ top: 0, behavior: "smooth" });
+  if (!travel) return;
+  if (scrollY > 0 && scrollY < travel - 2) window.scrollTo({ top: headingUp ? 0 : travel, behavior: "smooth" });
+  // A card only a few pixels taller than the screen would otherwise tuck its top under the bar
+  else if (scrollY > travel && document.documentElement.scrollHeight - innerHeight <= travel + 16)
+    window.scrollTo({ top: travel, behavior: "smooth" });
 }
 window.addEventListener("scroll", () => { onScroll(); onScrollSettle(); }, { passive: true });
 window.addEventListener("touchstart", () => { touching = true; clearTimeout(settleTimer); }, { passive: true });
