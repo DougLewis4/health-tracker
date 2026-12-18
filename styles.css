@@ -1209,8 +1209,8 @@ body.no-scroll { overflow: hidden; }
   /* Home: the numbers and the week's chart side by side, then Recent beside the lifts */
   #view-dashboard { padding-bottom: 32px; }
   .atrium-card { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px 40px; align-items: start; }
-  .atrium-card > .today-stats { justify-content: start; margin: 0; align-self: center; }
-  .atrium-card > .today-stats .tstat:first-child { padding-left: 0; }
+  /* The three numbers share the column's width equally, lining up with Recent below */
+  .atrium-card > .today-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); justify-content: stretch; margin: 0; align-self: center; }
   .atrium-card > .dur-chart { margin: 0; }
   .atrium-card > .today-section { margin: 0; }
   .atrium-card > .empty-state { grid-column: 1 / -1; }
