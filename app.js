@@ -1365,6 +1365,19 @@ window._removeCustomExercise = function(name) {
 };
 
 // ── Exercise picker sheet ────────────────────────────────────
+// The Log dial presses in, then opens the exercise picker. Tapped while the card is pulled down,
+// the card first rises back to full screen.
+window._logDial = function(dial) {
+  if (dial.classList.contains("pressed")) return;
+  dial.classList.add("pressed");
+  setTimeout(() => {
+    dial.classList.remove("pressed");
+    const c = cardsOn ? gcards()[idx] : null, lowered = !!c && c._y > 0;
+    if (lowered) animate(300, idx, ms => { lift(c, 0, ms); chrome(0, ms); });
+    setTimeout(() => window._openSheet(), lowered && !still() ? 320 : 0);
+  }, still() ? 0 : 180);
+};
+
 window._openSheet = function() {
   sheetOpen = true;
   // A fresh workout starts today; an in-progress one keeps its date
@@ -1568,11 +1581,15 @@ function renderLog() {
   const el = document.getElementById("view-log");
 
   if (!hasWorkInProgress()) {
+    // The welcome screen's dial starts a workout. It comes first, so it stays in view when the
+    // card is pulled down to show the statue; only the words under it go out of sight.
     el.innerHTML =
       '<div class="log-empty">' +
+        '<button class="log-dial" onclick="window._logDial(this)" aria-label="Start workout">' + dialFace() +
+          '<span class="welcome-dial-text"><span class="welcome-go">Let\'s go.</span><span class="log-dial-tap">Start workout</span></span>' +
+        '</button>' +
         '<div class="log-empty-title">No workout in progress</div>' +
         '<div class="log-empty-sub">Pick your exercises and the clock starts on the first one.</div>' +
-        '<button class="btn-primary save-btn" onclick="window._openSheet()">Start workout</button>' +
       '</div>';
     return;
   }
@@ -1834,11 +1851,22 @@ function bezelTicks() {
   return { minor, major };
 }
 
+// The dial: the orange face inside a ring of bezel ticks, with a marker at the top
+function dialFace() {
+  const ticks = bezelTicks();
+  return '<svg viewBox="0 0 320 320" aria-hidden="true">' +
+    '<path d="' + ticks.minor + '" stroke="#3A3E45" stroke-width="2" stroke-linecap="round"/>' +
+    '<path d="' + ticks.major + '" stroke="#9A9DA3" stroke-width="2.5" stroke-linecap="round"/>' +
+    '<circle cx="160" cy="160" r="124" fill="none" stroke="#23262B" stroke-width="1.5"/>' +
+    '<path d="M160 9 L155 1 L165 1 Z" fill="#E08A45"/>' +
+    '<circle cx="160" cy="160" r="108" fill="#E08A45"/>' +
+  '</svg>';
+}
+
 function showWelcome() {
   const el = document.getElementById("welcome-screen");
   const statue = statueOfDay();
   const quote = morningQuote();
-  const ticks = bezelTicks();
   el.innerHTML =
     '<img class="welcome-img" src="' + statue.src + '" alt="" style="--shift:' + statue.shift + '%">' +
     '<div class="welcome-scrim"></div>' +
@@ -1849,13 +1877,7 @@ function showWelcome() {
         '<footer>' + esc(quote.author) + '</footer>' +
       '</blockquote>' +
       '<button class="welcome-dial" onclick="window._welcomeGo(this)" aria-label="Let\'s go — open Today">' +
-        '<svg viewBox="0 0 320 320" aria-hidden="true">' +
-          '<path d="' + ticks.minor + '" stroke="#3A3E45" stroke-width="2" stroke-linecap="round"/>' +
-          '<path d="' + ticks.major + '" stroke="#9A9DA3" stroke-width="2.5" stroke-linecap="round"/>' +
-          '<circle cx="160" cy="160" r="124" fill="none" stroke="#23262B" stroke-width="1.5"/>' +
-          '<path d="M160 9 L155 1 L165 1 Z" fill="#E08A45"/>' +
-          '<circle cx="160" cy="160" r="108" fill="#E08A45"/>' +
-        '</svg>' +
+        dialFace() +
         '<span class="welcome-dial-text"><span class="welcome-go">Let\'s go.</span><span class="welcome-tap">Tap to begin</span></span>' +
       '</button>' +
       '<div class="welcome-date">' + new Date().toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) + '</div>' +

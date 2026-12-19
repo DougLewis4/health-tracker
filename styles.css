@@ -558,9 +558,24 @@ a:hover { text-decoration: underline; }
 .save-btn { width: 100%; padding: 15px; font-size: 15px; margin-top: 8px; border-radius: var(--radius); }
 
 /* ── Log (workout in progress) ─────────────────────────────── */
-.log-empty { text-align: center; padding: 72px 12px; }
-.log-empty-title { font-family: var(--ff-display); font-size: 30px; font-weight: 600; margin-bottom: 8px; }
-.log-empty-sub { font-size: 14px; color: var(--text-muted); margin-bottom: 24px; }
+.log-empty { text-align: center; padding: 0 12px 24px; display: flex; flex-direction: column; align-items: center; }
+.log-empty-title { font-family: var(--ff-display); font-size: 30px; font-weight: 600; margin: 32px 0 8px; }
+.log-empty-sub { font-size: 14px; color: var(--text-muted); max-width: 300px; }
+/* The welcome screen's dial, as the Log page's Start button. On phones it shrinks on short screens so
+   it still fits when the card is pulled down: the card's top then sits 332px lower, leaving the
+   screen less the Firma bar (56), the bottom bar (68), that 332 and the card's top padding (28). */
+.log-dial {
+  --dial: max(150px, min(260px, 66vw, calc(100vh - 500px)));
+  position: relative; width: var(--dial); height: var(--dial); flex-shrink: 0; margin-top: 8px;
+  border-radius: 50%; transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+  -webkit-tap-highlight-color: transparent;
+}
+@supports (height: 100svh) { .log-dial { --dial: max(150px, min(260px, 66vw, calc(100svh - 500px))); } }
+.log-dial svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.log-dial-tap { font-size: max(9px, calc(var(--dial) * 0.042)); font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; margin-top: 8px; }
+.log-dial.pressed { transform: scale(0.94); transition-duration: 0.15s; }
+.log-dial:focus-visible { outline: 2px solid var(--accent); outline-offset: 6px; }
+@media (prefers-reduced-motion: reduce) { .log-dial, .log-dial.pressed { transition: none; transform: none; } }
 
 .log-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
 .log-head-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
