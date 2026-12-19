@@ -925,7 +925,14 @@ function dim(c, o, ms) {
 // slow to draw the frosted blur of a card that has just been switched on, so a card swiped in
 // showed its plain dark fill for a moment. Waiting cards are inert, so taps and the keyboard skip them.
 const shown = c => !!c._on;
+// The solid cover under a card's page: on while the card comes on screen, faded out once it is still
+function fill(c, o, ms) {
+  const f = c.querySelector(".fill");
+  f.style.transition = ms ? "opacity " + ms + "ms ease 80ms" : "none";
+  f.style.opacity = o;
+}
 function show(c) {
+  if (!c._on) fill(c, 1, 0);
   // Higher in the order is always on top; Home's Start button sits just above Home
   c._on = true; c.inert = false; c.style.zIndex = 2 + gcards().indexOf(c) * 2;
   if (gcards().indexOf(c) === 0 && startBtn()) startBtn().style.visibility = "";
@@ -964,7 +971,7 @@ function settle(i) {
   clearTimeout(busy?.timer); busy = null;
   const cs = gcards();
   cs.forEach((c, k) => { if (k !== i) hide(c); });
-  show(cs[i]); place(cs[i], 0, 0); dim(cs[i], 0, 0);
+  show(cs[i]); place(cs[i], 0, 0); dim(cs[i], 0, 0); fill(cs[i], 0, still() ? 0 : 350);
   idx = i;
   chrome(cs[i]._y, still() ? 0 : 250);
   VIEWS.forEach((v, k) => document.getElementById("view-" + v).classList.toggle("hidden", k !== i));
@@ -1139,7 +1146,7 @@ function setCards(on, current) {
     mainEl().prepend(homeHero());
     settle(idx);
   } else {
-    cs.forEach(c => { c.removeAttribute("style"); c.inert = false; c._on = false; c.querySelector(".shade").removeAttribute("style"); });
+    cs.forEach(c => { c.removeAttribute("style"); c.inert = false; c._on = false; c.querySelector(".shade").removeAttribute("style"); c.querySelector(".fill").removeAttribute("style"); });
     document.documentElement.classList.remove("peek");
     if (heroEl) { heroEl.style.removeProperty("--cover"); heroEl.remove(); }
   }

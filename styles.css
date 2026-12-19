@@ -1154,7 +1154,7 @@ body.no-scroll { overflow: hidden; }
 
 /* The card boxes around the pages are only used on phones (below); elsewhere they drop out of the layout */
 .gcard { display: contents; }
-.gcard > .shade { display: none; }
+.gcard > .shade, .gcard > .fill { display: none; }
 
 /* Phone: every page is a glass card over the day's statue and quote, stacked in bottom-bar order
    (Home, Log, Progress, Weight). The card stack in app.js moves them: sideways between pages, and up
@@ -1200,6 +1200,10 @@ body.no-scroll { overflow: hidden; }
   .cards-on .gcard > #view-dashboard { padding-bottom: 96px; }   /* clears the Start button */
   /* The card underneath dims as the next one comes across it */
   .cards-on .gcard > .shade { display: block; position: absolute; inset: 0; border-radius: inherit; background: #000; opacity: 0; pointer-events: none; z-index: 3; }
+  /* A solid version of the glass, under the page. It covers a card as it comes on screen, while
+     iPhone Safari is still drawing the frosted blur, then fades away so the statue eases in. */
+  .cards-on .gcard > .fill { display: block; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0;
+    background: linear-gradient(180deg, #181A1E 0px, #101114 180px, var(--bg-base) 420px); }
   /* Home's Start button floats over the bottom of the Home card, under the cards above it */
   .cards-on .app-main > .start-btn { z-index: 3; }
 
