@@ -921,15 +921,19 @@ function dim(c, o, ms) {
   s.style.transition = ms ? "opacity " + ms + "ms" : "none";
   s.style.opacity = o;
 }
-const shown = c => c.style.visibility === "visible";
+// Cards not in use wait just off the right edge rather than being switched off: iPhone Safari is
+// slow to draw the frosted blur of a card that has just been switched on, so a card swiped in
+// showed its plain dark fill for a moment. Waiting cards are inert, so taps and the keyboard skip them.
+const shown = c => !!c._on;
 function show(c) {
   // Higher in the order is always on top; Home's Start button sits just above Home
-  c.style.visibility = "visible"; c.style.zIndex = 2 + gcards().indexOf(c) * 2;
+  c._on = true; c.inert = false; c.style.zIndex = 2 + gcards().indexOf(c) * 2;
   if (gcards().indexOf(c) === 0 && startBtn()) startBtn().style.visibility = "";
 }
-// A card hidden off to the right keeps how far it was lowered, for when it is uncovered again
+// A waiting card keeps how far it was lowered, for when it is uncovered again.
+// It sits past its own left-edge shadow, so none of it shows.
 function hide(c) {
-  c.style.visibility = "hidden"; place(c, width(), 0); dim(c, 0, 0);
+  c._on = false; c.inert = true; place(c, width() + 48, 0); dim(c, 0, 0);
   if (gcards().indexOf(c) === 0 && startBtn()) startBtn().style.visibility = "hidden";
 }
 // A card coming in from the right starts fresh: its usual height, scrolled to the top, up to date.
@@ -1131,11 +1135,11 @@ function setCards(on, current) {
   const cs = gcards();
   if (on) {
     idx = Math.max(0, VIEWS.indexOf(current));
-    cs.forEach((c, k) => { c._x = 0; c._y = startY(k); });
+    cs.forEach((c, k) => { c._x = 0; c._y = startY(k); c._on = false; c.style.visibility = "visible"; });
     mainEl().prepend(homeHero());
     settle(idx);
   } else {
-    cs.forEach(c => { c.removeAttribute("style"); c.querySelector(".shade").removeAttribute("style"); });
+    cs.forEach(c => { c.removeAttribute("style"); c.inert = false; c._on = false; c.querySelector(".shade").removeAttribute("style"); });
     document.documentElement.classList.remove("peek");
     if (heroEl) { heroEl.style.removeProperty("--cover"); heroEl.remove(); }
   }
