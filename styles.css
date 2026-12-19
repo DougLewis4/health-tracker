@@ -1137,47 +1137,61 @@ body.no-scroll { overflow: hidden; }
 @keyframes quoteIn { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 .atrium-card { display: contents; }
 
-/* Phone: the statue and quote stay still; the numbers sit on a glass card you pull up over them.
-   The header is see-through until the card reaches it. */
+/* The card boxes around the pages are only used on phones (below); elsewhere they drop out of the layout */
+.gcard { display: contents; }
+.gcard > .shade { display: none; }
+
+/* Phone: every page is a glass card over the day's statue and quote, stacked in bottom-bar order
+   (Home, Log, Progress, Weight). The card stack in app.js moves them: sideways between pages, and up
+   and down between open (full screen) and lowered (showing the statue and quote). The cards-on class
+   is set by app.js, so nothing is hidden before it has placed the cards. */
 @media (max-width: 767px) {
-  .atrium-on { --hero-h: calc(360px + var(--header-h)); --lip: 28px; --hero-extra: 160px; }
-  /* flow-root keeps the gap above the card inside this box. Without it the gap leaked out to the
-     page, making the page taller than its content (so the card could scroll up under the Firma bar)
-     and moving the top resting point down to the card. No minimum height: the card's own fills the screen. */
-  .atrium-on .app-main { margin-top: 0; background: none; min-height: 0; display: flow-root; }
-  .atrium-on #view-dashboard { padding-top: 0; padding-bottom: 0; }
-  .atrium-hero { position: fixed; top: 0; left: 0; right: 0; z-index: 0; margin: 0; border-radius: 0;
-    height: calc(var(--hero-h) + var(--hero-extra)); }
+  html.cards-on, html.cards-on body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  html.cards-on body { padding-bottom: 0; }
+  .cards-on .app-main { position: fixed; inset: 0; z-index: 1; margin: 0; min-height: 0; background: none; overflow: hidden; }
+  .cards-on .atrium-hero { position: fixed; top: 0; left: 0; right: 0; z-index: 0; margin: 0; border-radius: 0;
+    height: calc(360px + var(--header-h) + 160px); }
   .atrium-hero img { width: 100%; -webkit-mask-image: none; mask-image: none;
     transform: scale(calc(1 + var(--cover, 0) * .06)); transform-origin: 50% 30%; }
   .atrium-hero::after { background: linear-gradient(180deg, rgba(11,12,14,.6) 0%, rgba(11,12,14,0) 24%, rgba(11,12,14,.15) 50%, rgba(11,12,14,.6) 80%, rgba(11,12,14,.72) 100%); }
-  .hero-text { max-width: none; padding: 0 20px calc(var(--lip) + var(--hero-extra) + 22px);
+  /* The quote sits just above where a lowered card's top comes to rest (360px below the Firma bar, less the 28px lip) */
+  .hero-text { max-width: none; padding: 0 20px calc(28px + 160px + 22px);
     opacity: calc(1 - var(--cover, 0) * 1.4); transform: translateY(calc(var(--cover, 0) * -24px)); }
   .hero-quote { font-size: 25px; }
   .hero-quote.long { font-size: 20px; }
-  .atrium-card {
-    display: block; position: relative; z-index: 1;
-    margin: calc(var(--hero-h) - var(--lip)) -16px 0;
-    padding: 28px 16px 64px;   /* the body already leaves room for the bottom bar; this clears the Start button */
-    min-height: calc(100vh - var(--header-h) - var(--nav-h) - env(safe-area-inset-bottom, 0px) - 24px);
+
+  .cards-on .gcard {
+    display: block; position: absolute; left: 0; right: 0; top: var(--header-h); bottom: var(--nav-h);
+    border-radius: 28px 28px 0 0; border-top: 1px solid rgba(255,255,255,.16);
     /* Frosted glass near the top, solid further down where the numbers are */
     background: linear-gradient(180deg, rgba(24,26,30,.66) 0px, rgba(16,17,20,.86) 180px, var(--bg-base) 420px);
     -webkit-backdrop-filter: blur(24px) saturate(150%); backdrop-filter: blur(24px) saturate(150%);
-    border-radius: 28px 28px 0 0;
-    border-top: 1px solid rgba(255,255,255,.16);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 -18px 40px rgba(0,0,0,.55);
+    /* The left-edge shadow shows which card is on top while one slides across another */
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 -18px 40px rgba(0,0,0,.55), -16px 0 32px rgba(0,0,0,.5);
+    transform: translateX(100%); visibility: hidden; will-change: transform; touch-action: pan-y;
   }
-  .atrium-card::after {
-    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 280px; z-index: -1; pointer-events: none;
+  /* The handle at the top, and a soft sheen across the glass */
+  .cards-on .gcard::before { content: ""; position: absolute; top: 9px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: rgba(255,255,255,.16); z-index: 2; }
+  .cards-on .gcard::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 280px; z-index: -1; pointer-events: none;
     border-radius: 28px 28px 0 0;
     background: radial-gradient(120% 70% at 15% 0%, rgba(255,255,255,.075), transparent 60%),
-      linear-gradient(115deg, transparent 30%, rgba(255,255,255,.035) 45%, transparent 60%);
+      linear-gradient(115deg, transparent 30%, rgba(255,255,255,.035) 45%, transparent 60%); }
+  /* Each page scrolls inside its own card */
+  .cards-on .gcard > .view, .cards-on .gcard > .view.hidden {
+    display: block; position: absolute; inset: 0; margin: 0; max-width: none; padding: 28px 16px 40px;
+    overflow-y: auto; border-radius: inherit; overscroll-behavior: none; scrollbar-width: none;
   }
-  .atrium-card::before { content: ""; position: absolute; top: 9px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 2px; background: rgba(255,255,255,.16); }
-  html.atrium-snap, html.atrium-snap body { overscroll-behavior-y: none; }
-  /* No blur filter on the header (see the iPhone rule in shared/FAMILY.md) */
-  .atrium-on .app-header { background: transparent; border-bottom-color: transparent; transition: background .3s, border-color .3s; }
-  .atrium-on.scrolled .app-header { background: rgba(11,12,14,.96); border-bottom-color: var(--border); }
+  .cards-on .gcard > .view::-webkit-scrollbar { display: none; }
+  .cards-on .gcard > #view-dashboard { padding-bottom: 96px; }   /* clears the Start button */
+  /* The card underneath dims as the next one comes across it */
+  .cards-on .gcard > .shade { display: block; position: absolute; inset: 0; border-radius: inherit; background: #000; opacity: 0; pointer-events: none; z-index: 3; }
+  /* Home's Start button floats over the bottom of the Home card, under the cards above it */
+  .cards-on .app-main > .start-btn { z-index: 3; }
+
+  /* The Firma bar is see-through while a card is lowered to show the statue.
+     No blur filter on it (see the iPhone rule in shared/FAMILY.md). */
+  .cards-on .app-header { background: rgba(11,12,14,.96); transition: background .3s, border-color .3s; }
+  .cards-on.peek .app-header { background: transparent; border-bottom-color: transparent; }
 }
 @media (prefers-reduced-motion: reduce) {
   .atrium-hero img, .hero-quote, .hero-author { animation: none; }

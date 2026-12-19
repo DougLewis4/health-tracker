@@ -709,18 +709,15 @@ function topUpWhoop() {
 // ── Navigation ───────────────────────────────────────────────
 function showView(name) {
   if (sheetOpen) window._closeSheet();
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("hidden", v.id !== "view-" + name));
+  // Phones: the page is a card in the stack (see "Phone: the card stack")
+  setCards(phoneQuery.matches, name);
+  if (cardsOn) { renderView(name); goCard(VIEWS.indexOf(name)); return; }
   // The statue banner belongs to Home only
   document.body.classList.toggle("atrium-on", name === "dashboard");
-  document.documentElement.classList.toggle("atrium-snap", name === "dashboard");
   window.scrollTo(0, 0);
-  document.querySelectorAll(".view").forEach(v => v.classList.add("hidden"));
-  document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
-  document.getElementById("view-" + name).classList.remove("hidden");
-  document.querySelector("[data-view='" + name + "']").classList.add("active");
-  if (name === "dashboard") renderDashboard();
-  else if (name === "log")      renderLog();
-  else if (name === "progress") renderProgress();
-  else if (name === "weight")   renderWeightView();
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === name));
+  renderView(name);
 }
 
 // ── Today (dashboard) ────────────────────────────────────────
@@ -887,47 +884,273 @@ function homeHero() {
   return heroEl;
 }
 
-// How far the card has been pulled up: fades the quote and turns the header solid at the top
-function onScroll() {
-  const on = document.body.classList.contains("atrium-on") && heroEl && phoneQuery.matches;
-  if (!on) { document.body.classList.remove("scrolled"); heroEl?.style.removeProperty("--cover"); return; }
-  const header = document.querySelector(".app-header").offsetHeight;
-  const card = document.querySelector("#view-dashboard .atrium-card");
-  const travel = Math.max(1, (card ? card.getBoundingClientRect().top + scrollY : 300) - header);
-  heroEl.style.setProperty("--cover", Math.min(1, Math.max(0, scrollY / travel)).toFixed(3));
-  document.body.classList.toggle("scrolled", scrollY >= travel - 2);
-  return travel;
+// ── Phone: the card stack ────────────────────────────────────
+// On phones every page is a glass card over the day's statue, stacked in bottom-bar order: Home,
+// Log, Progress, Weight. Going up the order, the next card comes in from the right over the current
+// one; going down, the current card leaves to the right, showing the one beneath as it was left.
+// Swiping sideways does the same under the finger. Each card also rests in one of two places: open
+// (full screen) or lowered (showing the statue and quote). Home starts lowered; the others open.
+// Cards move only sideways or straight up and down: no tilt, no shrink.
+const VIEWS = ["dashboard", "log", "progress", "weight"];
+const DIM = .45;                                   // how dark a fully covered card gets
+const LOWERED = 332;                               // a lowered card's top lands just under the quote
+const startY = k => k === 0 ? LOWERED : 0;
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+let cardsOn = false, idx = 0, busy = null, drag = null, lastDragEnd = 0;
+const mainEl = () => document.getElementById("app-main");
+const gcards = () => VIEWS.map(v => document.getElementById("view-" + v).parentElement);
+const scroller = c => c.querySelector(".view");
+const width = () => mainEl().clientWidth;
+const startBtn = () => mainEl().querySelector(":scope > .start-btn");
+
+function renderView(name) {
+  if (name === "dashboard") renderDashboard();
+  else if (name === "log")      renderLog();
+  else if (name === "progress") renderProgress();
+  else if (name === "weight")   renderWeightView();
 }
-// Coming to rest with the card partway up the statue glides it the rest of the way: scrolling down
-// lifts the card's top to just under the Firma bar, scrolling up drops it back to show the statue.
-// Nothing moves while a finger is on the screen, or once the card is past the bar.
-let lastY = 0, headingUp = false, touching = false, settleTimer = null;
-function onScrollSettle() {
-  const y = scrollY;
-  if (y < lastY - 1) headingUp = true; else if (y > lastY + 1) headingUp = false;
-  lastY = y;
-  clearTimeout(settleTimer);
-  settleTimer = setTimeout(settle, 140);
+
+function applyCard(c, ms) {
+  c.style.transition = ms ? "transform " + ms + "ms cubic-bezier(.2, .8, .2, 1)" : "none";
+  c.style.transform = "translate(" + c._x + "px, " + c._y + "px)";
 }
-function settle() {
-  if (touching || !document.body.classList.contains("atrium-on") || !phoneQuery.matches) return;
-  const travel = onScroll();
-  if (!travel) return;
-  if (scrollY > 0 && scrollY < travel - 2) window.scrollTo({ top: headingUp ? 0 : travel, behavior: "smooth" });
-  // A card only a few pixels taller than the screen would otherwise tuck its top under the bar
-  else if (scrollY > travel && document.documentElement.scrollHeight - innerHeight <= travel + 16)
-    window.scrollTo({ top: travel, behavior: "smooth" });
+const place = (c, x, ms) => { c._x = x; applyCard(c, ms); };
+const lift = (c, y, ms) => { c._y = y; applyCard(c, ms); };
+function dim(c, o, ms) {
+  const s = c.querySelector(".shade");
+  s.style.transition = ms ? "opacity " + ms + "ms" : "none";
+  s.style.opacity = o;
 }
-window.addEventListener("scroll", () => { onScroll(); onScrollSettle(); }, { passive: true });
-window.addEventListener("touchstart", () => { touching = true; clearTimeout(settleTimer); }, { passive: true });
-window.addEventListener("touchend", () => { touching = false; clearTimeout(settleTimer); settleTimer = setTimeout(settle, 140); }, { passive: true });
-window.addEventListener("touchcancel", () => { touching = false; }, { passive: true });
-phoneQuery.addEventListener("change", onScroll);
+const shown = c => c.style.visibility === "visible";
+function show(c) {
+  // Higher in the order is always on top; Home's Start button sits just above Home
+  c.style.visibility = "visible"; c.style.zIndex = 2 + gcards().indexOf(c) * 2;
+  if (gcards().indexOf(c) === 0 && startBtn()) startBtn().style.visibility = "";
+}
+// A card hidden off to the right keeps how far it was lowered, for when it is uncovered again
+function hide(c) {
+  c.style.visibility = "hidden"; place(c, width(), 0); dim(c, 0, 0);
+  if (gcards().indexOf(c) === 0 && startBtn()) startBtn().style.visibility = "hidden";
+}
+// A card coming in from the right starts fresh: its usual height, scrolled to the top, up to date.
+// A card uncovered from beneath is brought up to date too, but keeps its place.
+function fresh(c) {
+  const k = gcards().indexOf(c);
+  if (shown(c)) return;
+  c._y = startY(k); applyCard(c, 0);
+  renderView(VIEWS[k]);
+  scroller(c).scrollTop = 0;
+}
+function reveal(c) { if (!shown(c)) renderView(VIEWS[gcards().indexOf(c)]); }
+
+// The quote and the see-through Firma bar follow how far the card on screen is lowered
+function chrome(y, ms) {
+  const f = Math.max(0, Math.min(1, y / LOWERED));
+  if (heroEl) {
+    const t = ms ? "opacity " + ms + "ms, transform " + ms + "ms" : "none";
+    heroEl.querySelector(".hero-text").style.transition = t;
+    heroEl.querySelector("img").style.transition = ms ? "transform " + ms + "ms" : "none";
+    heroEl.style.setProperty("--cover", (1 - f).toFixed(3));
+  }
+  document.documentElement.classList.toggle("peek", f > .05);
+}
+
+// Leave exactly one card showing, the page at i, and light its button in the bar
+function settle(i) {
+  clearTimeout(busy?.timer); busy = null;
+  const cs = gcards();
+  cs.forEach((c, k) => { if (k !== i) hide(c); });
+  show(cs[i]); place(cs[i], 0, 0); dim(cs[i], 0, 0);
+  idx = i;
+  chrome(cs[i]._y, still() ? 0 : 250);
+  VIEWS.forEach((v, k) => document.getElementById("view-" + v).classList.toggle("hidden", k !== i));
+  document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.view === VIEWS[i]));
+}
+// Run a move, then settle on page i when it has finished
+function animate(ms, i, steps) {
+  ms = still() ? 0 : ms;
+  steps(ms);
+  busy = { timer: setTimeout(() => settle(i), ms + 30), to: i };
+}
+
+// The bottom bar (and any button that opens a page): go straight to the page asked for, without
+// showing the ones in between. The page itself has already been drawn by showView.
+function goCard(to) {
+  if (busy) settle(busy.to);
+  if (to === idx) { settle(to); return; }
+  const cs = gcards(), cur = cs[idx], tgt = cs[to];
+  if (to > idx) {
+    if (!shown(tgt)) { tgt._y = startY(to); scroller(tgt).scrollTop = 0; }
+    show(cur); show(tgt); place(tgt, width(), 0); tgt.getBoundingClientRect();
+    animate(380, to, ms => { place(tgt, 0, ms); dim(cur, DIM, ms); });
+  } else {
+    cs.forEach((c, k) => { if (k !== to && k !== idx) hide(c); });
+    show(tgt); show(cur); place(tgt, 0, 0); dim(tgt, DIM, 0); tgt.getBoundingClientRect();
+    animate(340, to, ms => { place(cur, width(), ms); dim(tgt, 0, ms); });
+  }
+}
+
+// ── Dragging: one set of rules for a finger and for a mouse ──
+// The first few pixels decide the direction. Sideways moves between cards. Up and down moves the
+// card itself while it is lowered, or when it is open, at the top of its page, and pulled down;
+// otherwise it scrolls the page inside the card.
+function begin(x, y) {
+  if (busy) settle(busy.to);
+  const c = gcards()[idx];
+  drag = { x, y, dx: 0, dy: 0, axis: null, mode: null, y0: c._y, st0: scroller(c).scrollTop, hist: [] };
+}
+// Returns true when the browser's own scrolling should be held back for this move
+function moveTo(x, y, mouse) {
+  const d = drag, c = gcards()[idx], sc = scroller(c);
+  d.dx = x - d.x; d.dy = y - d.y;
+  if (!d.axis) {
+    // Before the direction is known, hold back scrolling only where it would fight the card
+    const wouldMoveCard = c._y > 0 || (d.st0 <= 0 && d.dy > 0) || (!d.noSide && Math.abs(d.dx) > Math.abs(d.dy));
+    if (Math.abs(d.dx) < 8 && Math.abs(d.dy) < 8) return wouldMoveCard;
+    d.axis = Math.abs(d.dx) > Math.abs(d.dy) ? "x" : "y";
+    // A sideways drag that starts on a row that scrolls sideways itself (the muscle-group pills) is left to it
+    if (d.axis === "x" && d.noSide) { drag = null; return false; }
+    if (d.axis === "y") d.mode = (c._y > 0 || (d.st0 <= 0 && d.dy > 0)) ? "card" : "scroll";
+  }
+  d.hist.push([performance.now(), d.axis === "x" ? d.dx : d.dy]); if (d.hist.length > 6) d.hist.shift();
+  if (d.axis === "x") { track(d.dx); return true; }
+  if (d.mode === "scroll") {
+    // A finger scrolls the page natively; a mouse drag scrolls it by hand
+    if (mouse) sc.scrollTop = d.st0 - d.dy;
+    return mouse;
+  }
+  // Moving the card itself. Past open, the same drag carries on scrolling the page inside it;
+  // past lowered, it gives a little and no more.
+  let ny = d.y0 + d.dy;
+  if (ny < 0) { sc.scrollTop = -ny; ny = 0; } else sc.scrollTop = 0;
+  if (ny > LOWERED) ny = LOWERED + (ny - LOWERED) * .2;
+  lift(c, ny, 0); chrome(ny, 0);
+  return true;
+}
+function finish() {
+  const d = drag; drag = null;
+  if (!d || !d.axis) return;
+  lastDragEnd = performance.now();
+  // A finger that crossed a chart on the way leaves its tooltip up: clear it
+  if (d.axis === "x" || d.mode === "card") Object.values(window.Chart?.instances || {}).forEach(ch => {
+    ch.setActiveElements([]); ch.tooltip?.setActiveElements([], { x: 0, y: 0 }); ch.update("none");
+  });
+  const h = d.hist;
+  // Speed over the last few moves, in px per ms, so a quick flick is enough
+  const v = h.length > 1 ? (h[h.length - 1][1] - h[0][1]) / Math.max(1, h[h.length - 1][0] - h[0][0]) : 0;
+  const cs = gcards(), W = width(), cur = cs[idx], next = cs[idx + 1], prev = cs[idx - 1];
+  if (d.axis === "x") {
+    const dx = d.dx;
+    if (dx < 0 && next) {
+      if (-dx > W * .3 || v < -.4) animate(260, idx + 1, ms => { place(next, 0, ms); dim(cur, DIM, ms); });
+      else animate(240, idx, ms => { place(next, W, ms); dim(cur, 0, ms); });
+    } else if (dx > 0 && prev) {
+      if (dx > W * .3 || v > .4) animate(260, idx - 1, ms => { place(cur, W, ms); dim(prev, 0, ms); });
+      else animate(240, idx, ms => { place(cur, 0, ms); dim(prev, DIM, ms); });
+    } else animate(240, idx, ms => place(cur, 0, ms));
+    return;
+  }
+  if (d.mode !== "card") return;
+  // Settle open or lowered: a flick goes its way, otherwise the nearer place wins
+  let to;
+  if (scroller(cur).scrollTop > 0) to = 0;
+  else if (v > .35) to = LOWERED;
+  else if (v < -.35) to = 0;
+  else to = cur._y > LOWERED / 2 ? LOWERED : 0;
+  animate(300, idx, ms => { lift(cur, to, ms); chrome(to, ms); });
+}
+// Follow the finger sideways: the next card from the right, or the current card off to the right
+function track(dx) {
+  const cs = gcards(), W = width(), cur = cs[idx], next = cs[idx + 1], prev = cs[idx - 1];
+  if (dx < 0 && next) {
+    if (prev) hide(prev);
+    fresh(next); show(cur); show(next); place(cur, 0, 0);
+    place(next, Math.max(0, W + dx), 0); dim(cur, DIM * Math.min(1, -dx / W), 0);
+  } else if (dx > 0 && prev) {
+    if (next) hide(next);
+    reveal(prev); show(prev); show(cur); place(prev, 0, 0);
+    place(cur, dx, 0); dim(prev, DIM * Math.max(0, 1 - dx / W), 0);
+  } else {
+    // Nothing further this way (Home's right, Weight's left): a little give, then back
+    if (next) hide(next); if (prev) hide(prev);
+    dim(cur, 0, 0); place(cur, dx * .15, 0);
+  }
+}
+// Is the drag starting on something that scrolls sideways itself?
+function sideScroller(t) {
+  for (let n = t; n && !n.classList?.contains("view"); n = n.parentElement) {
+    if (n.scrollWidth > n.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(n).overflowX)) return true;
+  }
+  return false;
+}
+
+function wireCards() {
+  const m = mainEl();
+  // A finger: touch events, so a move can hold back the page's own scrolling as it happens (iPhone)
+  m.addEventListener("touchstart", e => {
+    if (!cardsOn || e.touches.length !== 1 || !e.target.closest(".gcard")) { drag = null; return; }
+    begin(e.touches[0].clientX, e.touches[0].clientY);
+    drag.noSide = sideScroller(e.target);
+  }, { passive: true });
+  m.addEventListener("touchmove", e => {
+    if (!drag || drag.pointer !== undefined) return;
+    if (moveTo(e.touches[0].clientX, e.touches[0].clientY, false) && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  m.addEventListener("touchend", () => { if (drag && drag.pointer === undefined) finish(); });
+  m.addEventListener("touchcancel", () => { if (drag && drag.pointer === undefined) finish(); });
+  // A mouse: the same rules, by pointer events
+  m.addEventListener("pointerdown", e => {
+    if (!cardsOn || e.pointerType !== "mouse" || e.button > 0 || !e.target.closest(".gcard")) return;
+    if (e.target.closest("input, textarea, select")) return;
+    begin(e.clientX, e.clientY); drag.pointer = e.pointerId; drag.noSide = sideScroller(e.target);
+  });
+  m.addEventListener("pointermove", e => {
+    if (!drag || drag.pointer !== e.pointerId) return;
+    if (moveTo(e.clientX, e.clientY, true) && drag?.axis) m.setPointerCapture(e.pointerId);
+  });
+  m.addEventListener("pointerup", e => { if (drag && drag.pointer === e.pointerId) finish(); });
+  // A mouse drag ends in a click on whatever it was let go over: ignore that click
+  m.addEventListener("click", e => {
+    if (cardsOn && performance.now() - lastDragEnd < 80) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  // The scroll wheel: down opens a lowered card; up at the top of an open page lowers it
+  m.addEventListener("wheel", e => {
+    if (!cardsOn || !e.target.closest(".gcard") || busy || Math.abs(e.deltaY) < 4) return;
+    const c = gcards()[idx], sc = scroller(c);
+    if (c._y > 0 && e.deltaY > 0) { e.preventDefault(); animate(300, idx, ms => { lift(c, 0, ms); chrome(0, ms); }); }
+    else if (c._y === 0 && sc.scrollTop <= 0 && e.deltaY < 0) { e.preventDefault(); animate(300, idx, ms => { lift(c, LOWERED, ms); chrome(LOWERED, ms); }); }
+  }, { passive: false });
+}
+
+// Turn the stack on for phones, and off again if the window grows past phone width
+function setCards(on, current) {
+  if (on === cardsOn) return;
+  cardsOn = on;
+  clearTimeout(busy?.timer); busy = null; drag = null;
+  document.documentElement.classList.toggle("cards-on", on);
+  const cs = gcards();
+  if (on) {
+    idx = Math.max(0, VIEWS.indexOf(current));
+    cs.forEach((c, k) => { c._x = 0; c._y = startY(k); });
+    mainEl().prepend(homeHero());
+    settle(idx);
+  } else {
+    cs.forEach(c => { c.removeAttribute("style"); c.querySelector(".shade").removeAttribute("style"); });
+    document.documentElement.classList.remove("peek");
+    if (heroEl) { heroEl.style.removeProperty("--cover"); heroEl.remove(); }
+  }
+}
+phoneQuery.addEventListener("change", () => {
+  if (!appStarted) { setCards(phoneQuery.matches, "dashboard"); return; }
+  const current = VIEWS.find(v => !document.getElementById("view-" + v).classList.contains("hidden")) || "dashboard";
+  const name = cardsOn ? VIEWS[idx] : current;
+  setCards(phoneQuery.matches, name);
+  showView(name);
+});
 
 function renderDashboard() {
   const el = document.getElementById("view-dashboard");
-  document.body.classList.add("atrium-on");
-  document.documentElement.classList.add("atrium-snap");
+  if (!cardsOn) document.body.classList.add("atrium-on");
   const today = todayStr();
 
   // Last workout
@@ -1002,10 +1225,16 @@ function renderDashboard() {
 
   const inProgress = !!timerStartedAt();
 
+  // Phones: the statue sits behind every card, so it lives outside Home's page.
+  // Wider screens: it is the banner at the top of Home.
   const hero = homeHero();
-  if (hero.parentNode !== el) { el.innerHTML = ""; el.append(hero); }
-  [...el.children].forEach(c => { if (c !== hero) c.remove(); });
-  hero.insertAdjacentHTML("afterend",
+  if (cardsOn) { if (hero.parentNode !== mainEl()) mainEl().prepend(hero); el.innerHTML = ""; }
+  else {
+    if (hero.parentNode !== el) { el.innerHTML = ""; el.append(hero); }
+    [...el.children].forEach(c => { if (c !== hero) c.remove(); });
+  }
+  startBtn()?.remove();
+  el.insertAdjacentHTML("beforeend",
     '<div class="atrium-card">' +
     '<section class="today-stats">' +
       recoveryTileHTML() +
@@ -1036,7 +1265,12 @@ function renderDashboard() {
     '<button class="start-btn" onclick="' + (inProgress ? "window._nav('log')" : "window._openSheet()") + '">' +
       (inProgress ? "Resume workout" : "Start workout") +
     '</button>');
-  onScroll();
+  // Phones: the Start button floats over the bottom of the Home card rather than moving with it
+  if (cardsOn) {
+    const btn = el.querySelector(".start-btn");
+    mainEl().append(btn);
+    if (!shown(gcards()[0])) btn.style.visibility = "hidden";
+  }
 }
 
 // ── Custom exercises ─────────────────────────────────────────
@@ -2652,12 +2886,14 @@ function init() {
   document.querySelectorAll(".nav-btn").forEach(btn =>
     btn.addEventListener("click", () => showView(btn.dataset.view))
   );
+  wireCards();
 
   onAuthStateChanged(auth, async user => {
     if (!user) {
       currentUser = null;
       appStarted = false;
       document.querySelectorAll(".view").forEach(v => { v.innerHTML = ""; });
+      startBtn()?.remove();
       showAuth("signin");
       return;
     }
