@@ -1774,8 +1774,6 @@ function renderProgress() {
   let name = localStorage.getItem("progress_ex");
   if (!counts[name]) name = names.sort((a, b) => counts[b] - counts[a])[0];
 
-  const lib = Object.entries(EXERCISES).find(([, list]) => list.some(e => e.name === name));
-  const group = lib ? lib[0] : (allWorkouts.flatMap(w => w.exercises || []).find(e => e.name === name)?.muscleGroup || "");
   const lower = LOWER_IS_BETTER.has(name);
   const { byReps, points: all } = exerciseSessions(name);
 
@@ -1829,7 +1827,8 @@ function renderProgress() {
   el.innerHTML =
     '<header class="prog-head">' +
       '<div class="prog-title">' +
-        '<div class="prog-group">' + esc(group) + '</div>' +
+        // The page's name over the lift, as the Weight tab has "Tracking" over "Body Weight"
+        '<div class="prog-group">Progress</div>' +
         '<h2 class="prog-name">' + esc(name) + '</h2>' +
       '</div>' +
       '<label class="ex-picker">Change' +

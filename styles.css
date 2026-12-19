@@ -180,9 +180,11 @@ a:hover { text-decoration: underline; }
   grid-template-columns: repeat(3, minmax(0, 1fr));
   margin-bottom: 22px;
 }
-/* No box: the three numbers sit together in the middle, centred, with a thin line between them */
-.today-stats { grid-template-columns: repeat(3, auto); justify-content: center; }
+/* No box: the three numbers share the card's width equally, centred, with a thin line between them */
+.today-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .tstat { padding: 4px 16px; min-width: 0; text-align: center; }
+/* Home: less side padding so "Last workout" fits its third of a phone screen */
+.atrium-card > .today-stats .tstat { padding: 4px 6px; }
 .today-stats .tstat-label { white-space: nowrap; min-height: 0; }
 /* Equal room above and below the number (its font carries a little extra space above the digits) */
 .today-stats .tstat-value { line-height: 1; margin: 5px 0 8px; }
