@@ -1921,6 +1921,22 @@ function exVolume(ex) {
   return (ex.sets || []).reduce((t, s) => t + (parseFloat(s.weight) || 0) * (parseInt(s.reps) || 0), 0);
 }
 
+// Change against last time, in percent: total weight moved, or total reps when either session had no
+// weight on it (bodyweight moves). Null when there's nothing to compare with.
+function changePct(ex, prevEx) {
+  if (!prevEx) return null;
+  const reps = e => (e.sets || []).reduce((t, s) => t + (parseInt(s.reps) || 0), 0);
+  let now = exVolume(ex), before = exVolume(prevEx);
+  if (!now || !before) { now = reps(ex); before = reps(prevEx); }
+  return before ? (now - before) / before * 100 : null;
+}
+// "+2%", "−4%"; changes under 1% keep a decimal so a small gain doesn't read as none
+function pctText(pct) {
+  const n = Math.abs(pct);
+  if (n < 0.05) return "same";
+  return (pct > 0 ? "+" : "−") + (n < 0.95 ? n.toFixed(1) : Math.round(n)) + "%";
+}
+
 function showSummary(w, elapsedMs) {
   summaryWorkout = w;
   const el = document.getElementById("summary-screen");
@@ -1929,8 +1945,7 @@ function showSummary(w, elapsedMs) {
 
   const rows = w.exercises.map(ex => {
     const prev = lastSessionOf(ex.name, w.date, w.id);
-    const vol = exVolume(ex), prevVol = prev ? exVolume(prev.ex) : null;
-    return { ex, vol, prevVol };
+    return { ex, pct: changePct(ex, prev?.ex) };
   });
   const sets = w.exercises.reduce((t, e) => t + e.sets.length, 0);
   const prs = workoutPRs(w);
@@ -1945,9 +1960,8 @@ function showSummary(w, elapsedMs) {
       '<span class="sum-ex-name">' + esc(r.ex.name) + '</span>' +
       '<span class="detail-pr">' + (prs.includes(r.ex.name) ? "PR" : "") + '</span>' +
       '<span class="detail-sets">' + groupedSetsHTML(r.ex) + '</span>' +
-      '<div class="sum-ex-delta ' + (r.prevVol === null || Math.round(r.vol) === Math.round(r.prevVol) ? "" : r.vol > r.prevVol ? "up" : "down") + '">' +
-        (r.prevVol === null ? "new" : Math.round(r.vol) === Math.round(r.prevVol) ? "same" :
-          (r.vol > r.prevVol ? "+" : "−") + Math.abs(Math.round(r.vol - r.prevVol)).toLocaleString("en-US") + " lbs") +
+      '<div class="sum-ex-delta ' + (r.pct === null || Math.abs(r.pct) < 0.05 ? "" : r.pct > 0 ? "up" : "down") + '">' +
+        (r.pct === null ? "new" : pctText(r.pct)) +
       '</div>' +
     '</div>').join("");
 
