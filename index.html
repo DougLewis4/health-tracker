@@ -2,6 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <script>
+    // A WHOOP sign-in that began in Vitruvius returns here (the address WHOOP knows): pass it on
+    if ((new URLSearchParams(location.search).get("state") || "").startsWith("vitruvius-")) location.replace("../vitruvius/" + location.search);
+  </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Firma — Fitness Tracker</title>
   <link rel="manifest" href="manifest.json?v=4">
